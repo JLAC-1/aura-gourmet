@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ReservationData, RestaurantTable, MenuItem } from '../types';
+import { getLocalDateString } from '../utils/dateUtils';
 import { Panelbarra } from '../components/admin/Panelbarra';
 import { Panelmenu, AdminSection } from '../components/admin/Panelmenu';
 import {
@@ -47,6 +48,7 @@ interface AdminProps {
   };
   onUpdateStatus: (id: string, status: 'confirmada' | 'en_mesa' | 'completada' | 'cancelada') => void;
   onCancelReservation: (id: string) => void;
+  onReassignTable?: (reservationId: string, newTableId: string, reason?: string) => boolean;
   onCreateReservation?: (data: any) => { success: boolean; reservation?: ReservationData; error?: string };
   onResetData: () => void;
   onSelectReservationForView: (reservation: ReservationData) => void;
@@ -60,6 +62,7 @@ export const Admin: React.FC<AdminProps> = ({
   stats: _stats,
   onUpdateStatus,
   onCancelReservation,
+  onReassignTable,
   onCreateReservation,
   onResetData,
   onSelectReservationForView,
@@ -72,7 +75,7 @@ export const Admin: React.FC<AdminProps> = ({
   const [dateFilter, setDateFilter] = useState<'todas' | 'hoy' | 'manana' | 'quincena' | 'mes' | 'personalizado'>('todas');
   const [customFilterDate, setCustomFilterDate] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [inspectedDate, setInspectedDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [inspectedDate, setInspectedDate] = useState<string>(() => getLocalDateString(0));
   const [inspectedShift, setInspectedShift] = useState<'almuerzo' | 'cena'>('cena');
 
   // Helper de cálculo de días relativos desde la fecha actual (seguro ante zonas horarias)
@@ -153,6 +156,11 @@ export const Admin: React.FC<AdminProps> = ({
   const [walkInName, setWalkInName] = useState('');
   const [walkInGuests, setWalkInGuests] = useState(2);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  // --- ESTADOS PARA TRASPASO DE MESAS POR CASO FORTUITO O REUBICACIÓN ---
+  const [reassignModalRes, setReassignModalRes] = useState<ReservationData | null>(null);
+  const [reassignTargetTableId, setReassignTargetTableId] = useState<string>('');
+  const [reassignReason, setReassignReason] = useState<string>('Caso Fortuito (Rotura de copas o vajilla / Líquido derramado)');
 
   const showActionFeedback = (msg: string) => {
     setActionFeedback(msg);
@@ -795,13 +803,26 @@ export const Admin: React.FC<AdminProps> = ({
                                   </button>
                                 )}
                                 {res.status !== 'cancelada' && res.status !== 'completada' && (
-                                  <button
-                                    onClick={() => onCancelReservation(res.id)}
-                                    className="px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-semibold transition-colors cursor-pointer"
-                                    title="Cancelar reserva y liberar mesa"
-                                  >
-                                    Cancelar
-                                  </button>
+                                  <>
+                                    <button
+                                      onClick={() => {
+                                        setReassignModalRes(res);
+                                        setReassignTargetTableId('');
+                                        setReassignReason('Caso Fortuito (Rotura de copas o vajilla / Líquido derramado)');
+                                      }}
+                                      className="px-2 py-1 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-[11px] font-semibold transition-colors cursor-pointer"
+                                      title="Traspasar reserva a otra mesa por caso fortuito o avería"
+                                    >
+                                      Traspasar
+                                    </button>
+                                    <button
+                                      onClick={() => onCancelReservation(res.id)}
+                                      className="px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-semibold transition-colors cursor-pointer"
+                                      title="Cancelar reserva y liberar mesa"
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </>
                                 )}
                                 <button
                                   onClick={() => onSelectReservationForView(res)}
@@ -1134,9 +1155,9 @@ export const Admin: React.FC<AdminProps> = ({
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setInspectedDate(new Date().toISOString().split('T')[0])}
+                        onClick={() => setInspectedDate(getLocalDateString(0))}
                         className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer border ${
-                          inspectedDate === new Date().toISOString().split('T')[0]
+                          inspectedDate === getLocalDateString(0)
                             ? 'bg-amber-400 text-stone-950 font-bold border-amber-400'
                             : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
                         }`}
@@ -2559,6 +2580,211 @@ export const Admin: React.FC<AdminProps> = ({
             )}
 
           </div>
+          {/* MODAL GLOBAL: TRASPASO DE MESA POR CASO FORTUITO O REUBICACIÓN */}
+          {reassignModalRes && (
+            <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+              <div className="bg-stone-950 border border-amber-500/40 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-in zoom-in-95 duration-200 text-xs">
+                <div className="flex items-center justify-between pb-3 border-b border-stone-800">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center justify-center font-bold text-sm">
+                      ⇄
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-amber-300 font-serif-display">
+                        Traspaso de Mesa por Caso Fortuito
+                      </h3>
+                      <span className="text-stone-400 text-[11px]">
+                        Reasignación operativa de mesa preservando código, cliente y consumos
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setReassignModalRes(null)}
+                    className="p-1.5 rounded-lg text-stone-400 hover:text-white bg-stone-900 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Resumen de la Reserva Afectada */}
+                <div className="p-3.5 rounded-xl bg-stone-900/80 border border-stone-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-amber-300 font-bold text-sm">
+                      👤 {reassignModalRes.customerName}
+                    </span>
+                    <span className="font-mono text-stone-300 bg-stone-800 px-2 py-0.5 rounded text-[11px]">
+                      {reassignModalRes.code}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-stone-300">
+                    <div>
+                      <span className="text-stone-500 block text-[10px]">Mesa Afectada:</span>
+                      <strong className="text-rose-400 font-serif-display">Mesa #{reassignModalRes.tableNumber}</strong> ({reassignModalRes.tableZone})
+                    </div>
+                    <div>
+                      <span className="text-stone-500 block text-[10px]">Comensales:</span>
+                      <strong className="text-stone-200">{reassignModalRes.guests} personas</strong>
+                    </div>
+                    <div>
+                      <span className="text-stone-500 block text-[10px]">Fecha & Turno:</span>
+                      <span>{reassignModalRes.date} · {reassignModalRes.shift} ({reassignModalRes.time} hrs)</span>
+                    </div>
+                    <div>
+                      <span className="text-stone-500 block text-[10px]">Garantía Afianzada:</span>
+                      <span className="text-emerald-400 font-bold">
+                        S/. {reassignModalRes.payment?.totalPaid ? reassignModalRes.payment.totalPaid.toFixed(2) : (reassignModalRes.guests * 30).toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Selector de Motivo de Incidencia / Caso Fortuito */}
+                <div className="space-y-1.5">
+                  <label className="block text-stone-300 font-semibold text-[11px]">
+                    Motivo del Traspaso / Caso Fortuito *
+                  </label>
+                  <select
+                    value={reassignReason}
+                    onChange={(e) => setReassignReason(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-stone-100 text-xs focus:outline-none focus:border-amber-400"
+                  >
+                    <option value="Caso Fortuito: Rotura accidental de copas o vajilla / Líquido derramado">
+                      Caso Fortuito: Rotura accidental de vajilla/copas o líquido derramado
+                    </option>
+                    <option value="Incidencia Técnica: Avería física en mesa o sillería / Mantenimiento urgente">
+                      Incidencia Técnica: Avería física en mesa o sillería
+                    </option>
+                    <option value="Ambiente: Problemas de climatización, gotera o iluminación en la zona">
+                      Ambiente: Problemas de climatización o iluminación en la zona
+                    </option>
+                    <option value="Ampliación: Grupo ampliado en puerta que requiere mayor capacidad">
+                      Ampliación: Grupo que requiere mayor capacidad
+                    </option>
+                    <option value="Preferencia: Solicitud de reubicación por mayor comodidad del comensal">
+                      Preferencia: Solicitud de reubicación por comodidad del comensal
+                    </option>
+                  </select>
+                </div>
+
+                {/* Lista de Mesas Disponibles Candidatas */}
+                <div className="space-y-2">
+                  <label className="block text-stone-300 font-semibold text-[11px]">
+                    Seleccionar Nueva Mesa de Destino (Disponibles en este turno) *
+                  </label>
+
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                    {tables
+                      .filter((tbl) => {
+                        if (tbl.id === reassignModalRes.tableId) return false;
+                        const isOccupied = reservations.some(
+                          (r) =>
+                            r.tableId === tbl.id &&
+                            r.date === reassignModalRes.date &&
+                            r.shift === reassignModalRes.shift &&
+                            r.status !== 'cancelada' &&
+                            r.id !== reassignModalRes.id
+                        );
+                        return !isOccupied && tableCleanStatus[tbl.id] !== 'limpieza';
+                      })
+                      .map((candidate) => {
+                        const fits = candidate.capacity >= reassignModalRes.guests;
+                        const isSelected = reassignTargetTableId === candidate.id;
+
+                        return (
+                          <button
+                            key={candidate.id}
+                            type="button"
+                            onClick={() => setReassignTargetTableId(candidate.id)}
+                            className={`w-full p-2.5 rounded-xl border text-left flex items-center justify-between transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-amber-500/20 border-amber-400 text-white shadow-md'
+                                : 'bg-stone-900/60 border-stone-800 hover:border-stone-700 text-stone-300'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <span className="font-bold text-stone-100 font-serif-display text-xs">
+                                Mesa #{candidate.number}
+                              </span>
+                              <span className="text-[10px] text-stone-400">
+                                {candidate.zoneName} · {candidate.shape}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  fits
+                                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                }`}
+                              >
+                                Cap: {candidate.capacity}p {fits ? '✓ Ideal' : '⚠️ Ajustada'}
+                              </span>
+                              {isSelected && <span className="text-amber-400 font-bold text-xs">✓ Elegida</span>}
+                            </div>
+                          </button>
+                        );
+                      })}
+
+                    {tables.filter((tbl) => {
+                      if (tbl.id === reassignModalRes.tableId) return false;
+                      const isOccupied = reservations.some(
+                        (r) =>
+                          r.tableId === tbl.id &&
+                          r.date === reassignModalRes.date &&
+                          r.shift === reassignModalRes.shift &&
+                          r.status !== 'cancelada' &&
+                          r.id !== reassignModalRes.id
+                      );
+                      return !isOccupied && tableCleanStatus[tbl.id] !== 'limpieza';
+                    }).length === 0 && (
+                      <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-500/30 text-rose-300 text-center text-xs">
+                        No hay otras mesas libres en este turno. Debe liberar o coordinar con sala.
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Mensaje de Protocolo Operativo */}
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300/90 leading-relaxed">
+                  🛡️ <strong>Protocolo de Sala:</strong> Al confirmar, la Mesa #{reassignModalRes.tableNumber} pasará automáticamente a estado de <strong>Higienización / Limpieza</strong> para que los meseros resuelvan el incidente, y los platos preordenados se redirigirán a la nueva mesa.
+                </div>
+
+                {/* Botones de Acción */}
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-800">
+                  <button
+                    type="button"
+                    onClick={() => setReassignModalRes(null)}
+                    className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 cursor-pointer font-semibold"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!reassignTargetTableId}
+                    onClick={() => {
+                      const target = tables.find((t) => t.id === reassignTargetTableId);
+                      if (target && onReassignTable) {
+                        onReassignTable(reassignModalRes.id, target.id, reassignReason);
+                        // Poner la mesa anterior en limpieza
+                        setTableCleanStatus((prev) => ({ ...prev, [reassignModalRes.tableId]: 'limpieza' }));
+                        showActionFeedback(
+                          `¡Traspaso exitoso! Reserva ${reassignModalRes.code} movida a Mesa #${target.number}. Mesa #${reassignModalRes.tableNumber} puesta en limpieza.`
+                        );
+                      }
+                      setReassignModalRes(null);
+                    }}
+                    className={`px-5 py-2 rounded-xl font-bold cursor-pointer shadow-lg transition-all ${
+                      reassignTargetTableId
+                        ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                        : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                    }`}
+                  >
+                    Confirmar Traspaso de Mesa
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </main>
       </div>
     </div>

@@ -66,7 +66,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab }) => {
               </li>
               <li className="flex items-center gap-2">
                 <Mail className="w-3.5 h-3.5 text-stone-500 shrink-0" />
-                <span>reservas@auragourmet.pe</span>
+                <span>eventos@auragourmet.pe</span>
               </li>
             </ul>
           </div>

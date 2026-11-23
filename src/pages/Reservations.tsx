@@ -1,7 +1,8 @@
 import React from 'react';
 import { RestaurantTable, ReservationData, MenuItem, SelectedDishItem, PaymentData } from '../types';
 import { ReservationForm } from '../components/ReservationForm';
-import { Sparkles, ShieldCheck, Clock, Users, CreditCard, Utensils } from 'lucide-react';
+import { LiveEnvironmentBanner } from '../components/LiveEnvironmentBanner';
+import { ShieldCheck, Users, CreditCard, Utensils } from 'lucide-react';
 
 interface ReservationsPageProps {
   tables: RestaurantTable[];
@@ -95,6 +96,9 @@ export const Reservations: React.FC<ReservationsPageProps> = (props) => {
           </div>
         </div>
       </div>
+
+      {/* Información en tiempo real desde APIs externas */}
+      <LiveEnvironmentBanner />
 
       {/* Main Stepper Form */}
       <div className="max-w-4xl mx-auto">

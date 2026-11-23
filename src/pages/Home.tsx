@@ -12,7 +12,6 @@ interface HomeProps {
 export const Home: React.FC<HomeProps> = ({
   onGoToReservations,
   onGoToMenu,
-  onGoToAdmin,
   tables,
 }) => {
   const [, setHeroImageLoaded] = useState(true);

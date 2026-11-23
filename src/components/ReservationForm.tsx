@@ -4,12 +4,12 @@ import { RestaurantTable, ReservationData, MenuItem, SelectedDishItem, PaymentDa
 import { RestaurantMap } from './RestaurantMap';
 import { InteractiveCalendar } from './InteractiveCalendar';
 import { TIME_SLOTS, MENU_ITEMS } from '../data/mockData';
+import { getLocalDateString } from '../utils/dateUtils';
 import {
   User,
   Mail,
   Phone,
   Calendar as CalendarIcon,
-  Clock,
   Users,
   ArrowRight,
   ArrowLeft,
@@ -25,7 +25,6 @@ import {
   Trash2,
   Sparkles,
   Info,
-  Check,
 } from 'lucide-react';
 
 interface ReservationFormProps {
@@ -104,8 +103,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
     acceptedTerms: false,
   });
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
-  const [paymentSuccessAnim, setPaymentSuccessAnim] = useState<boolean>(false);
-
+  
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -131,11 +129,32 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
     }
   }, [initialSelectedDish, onClearInitialSelectedDish]);
 
-  // Cálculos del Depósito de Garantía
-  const DEPOSIT_PER_GUEST = 30.0; // S/. 30.00 por comensal (100% deducible)
-  const depositAmount = selectedGuests * DEPOSIT_PER_GUEST;
+  // Cálculos financieros del depósito de garantía y pre-orden
+  const DEPOSIT_PER_GUEST = 30.0; // S/. 30.00 por comensal como garantía mínima de mesa
+  const minimumDeposit = selectedGuests * DEPOSIT_PER_GUEST;
   const dishesAmount = selectedDishes.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const isDepositWaivedByPreOrder = dishesAmount >= minimumDeposit;
+  const depositAmount = isDepositWaivedByPreOrder ? 0 : Math.max(0, minimumDeposit - dishesAmount);
   const totalAmountToPay = depositAmount + dishesAmount;
+
+  // Helper to determine day of week for selectedDate (0 = Domingo, 1 = Lunes, ...)
+  const selectedDayOfWeek = (() => {
+    if (!selectedDate) return -1;
+    const parts = selectedDate.split('-').map(Number);
+    if (parts.length !== 3 || isNaN(parts[0])) return -1;
+    return new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+  })();
+
+  const isMonday = selectedDayOfWeek === 1;
+  const isSunday = selectedDayOfWeek === 0;
+
+  // Auto-switch to almuerzo if Sunday is selected and shift is currently cena
+  useEffect(() => {
+    if (isSunday && selectedShift === 'cena') {
+      setSelectedShift('almuerzo');
+      setSelectedTime('13:30');
+    }
+  }, [isSunday, selectedShift, setSelectedShift, setSelectedTime]);
 
   // Algoritmo de Luhn bancario con soporte de tarjetas demo
   const isValidLuhn = (numStr: string): boolean => {
@@ -265,11 +284,19 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
     return Object.keys(errs).length === 0;
   };
 
+// Validate Step 2 (Date, Shift, Guests)
   const validateStep2 = () => {
     const errs: Record<string, string> = {};
     if (!selectedDate) {
       errs.date = 'Seleccione una fecha de reserva en el calendario';
+    } else if (isMonday) {
+      errs.date = 'El restaurante permanece cerrado los lunes por descanso de sala y cocina. Por favor elija de martes a domingo.';
     }
+
+    if (isSunday && selectedShift === 'cena') {
+      errs.shift = 'Los domingos únicamente atendemos en turno Almuerzo (12:30 a 15:30 hrs). El turno Cena opera de martes a sábado.';
+    }
+
     if (!selectedTime) {
       errs.time = 'Seleccione una hora válida';
     }
@@ -389,7 +416,6 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
       setIsProcessingPayment(false);
 
       if (res.success && res.reservation) {
-        setPaymentSuccessAnim(true);
         try {
           confetti({
             particleCount: 90,
@@ -410,7 +436,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
     }, 1300);
   };
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateString(0);
 
   const stepsList = [
     { step: 1, label: 'Datos Personales' },
@@ -619,6 +645,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               {errors.date && <p className="text-[11px] text-rose-400 mt-1.5">{errors.date}</p>}
             </div>
 
+            {/* Shift Picker */}
             <div className="pt-2">
               <label className="block text-xs font-semibold text-stone-300 mb-2">
                 2. Seleccione el Turno de Servicio:
@@ -629,6 +656,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                   onClick={() => {
                     setSelectedShift('almuerzo');
                     setSelectedTime('13:30');
+                    setErrors((prev) => ({ ...prev, shift: '' }));
                   }}
                   className={`p-4 rounded-xl border text-left transition-all ${
                     selectedShift === 'almuerzo'
@@ -636,28 +664,82 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                       : 'border-stone-800 bg-stone-950 text-stone-400 hover:border-stone-700'
                   }`}
                 >
-                  <span className="text-sm font-bold block text-stone-100">Almuerzo</span>
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold block text-stone-100">Almuerzo</span>
+                    <span className="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 rounded font-mono">
+                      Mar - Dom
+                    </span>
+                  </div>
                   <span className="text-xs text-stone-400 mt-0.5 block">12:30 a 15:30 hrs</span>
                 </button>
 
                 <button
                   type="button"
+                  disabled={isSunday}
                   onClick={() => {
+                    if (isSunday) return;
                     setSelectedShift('cena');
                     setSelectedTime('20:00');
+                    setErrors((prev) => ({ ...prev, shift: '' }));
                   }}
                   className={`p-4 rounded-xl border text-left transition-all ${
-                    selectedShift === 'cena'
+                    isSunday
+                      ? 'border-stone-800/60 bg-stone-900/30 text-stone-500 cursor-not-allowed opacity-50'
+                      : selectedShift === 'cena'
                       ? 'border-amber-400 bg-amber-500/10 text-stone-100 ring-2 ring-amber-400/30'
                       : 'border-stone-800 bg-stone-950 text-stone-400 hover:border-stone-700'
                   }`}
+                  title={isSunday ? 'El servicio de Cena está cerrado los domingos (solo almuerzos)' : undefined}
                 >
-                  <span className="text-sm font-bold block text-stone-100">Cena Gourmet</span>
+                  <div className="flex items-center justify-between">
+                    <span className={`text-sm font-bold block ${isSunday ? 'text-stone-500' : 'text-stone-100'}`}>
+                      Cena Gourmet
+                    </span>
+                    {isSunday ? (
+                      <span className="text-[10px] bg-rose-500/20 text-rose-400 border border-rose-500/30 px-1.5 py-0.5 rounded font-medium">
+                        Cerrado domingos
+                      </span>
+                    ) : (
+                      <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/20 px-1.5 py-0.5 rounded font-mono">
+                        Mar - Sáb
+                      </span>
+                    )}
+                  </div>
                   <span className="text-xs text-stone-400 mt-0.5 block">19:00 a 23:00 hrs</span>
                 </button>
               </div>
+
+              {errors.shift && (
+                <p className="text-[11px] text-rose-400 mt-2 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  {errors.shift}
+                </p>
+              )}
+
+              {/* Sunday lunch-only advisory banner */}
+              {isSunday && (
+                <div className="mt-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-200/90 animate-in fade-in duration-200">
+                  <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold block text-amber-300">Horario dominical: Exclusivo Almuerzo (12:30 a 15:30 hrs)</span>
+                    Los domingos el restaurante no ofrece servicio nocturno de cena. Las cenas operan de martes a sábado.
+                  </div>
+                </div>
+              )}
+
+              {/* Monday Closed warning banner */}
+              {isMonday && (
+                <div className="mt-2.5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2.5 text-xs text-rose-200 animate-in fade-in duration-200">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold block text-rose-300">Restaurante cerrado los lunes por descanso</span>
+                    Aura Gourmet permanece cerrado los lunes por descanso semanal de cocina y sala. Por favor elija de martes a domingo para continuar.
+                  </div>
+                </div>
+              )}
             </div>
 
+            {/* Time Slot Picker */}
             <div>
               <label className="block text-xs font-semibold text-stone-300 mb-2">
                 3. Horario Exacto de Llegada:
@@ -680,6 +762,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               </div>
             </div>
 
+            {/* Guest Count */}
             <div>
               <label className="block text-xs font-semibold text-stone-300 mb-2">
                 4. Número de Comensales:
@@ -705,7 +788,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
           </div>
         )}
 
-        {/* PASO 3 */}
+        {/* STEP 3: PLANO INTERACTIVO Y SELECCIÓN DE MESA */}
         {currentStep === 3 && (
           <div className="space-y-4 animate-in fade-in duration-300">
             <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
@@ -721,7 +804,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentStep(2)}
-                className="text-amber-400 hover:text-amber-300 underline font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                className="text-amber-400 hover:text-amber-300 underline font-semibold flex items-center gap-1 shrink-0"
               >
                 <Edit2 className="w-3 h-3" />
                 <span>Cambiar fecha u hora</span>
@@ -761,7 +844,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
           </div>
         )}
 
-        {/* PASO 4: CARTA Y PLATOS */}
+        {/* STEP 4: SELECCIÓN DE PLATOS DE LA CARTA (PRE-ORDEN GASTRONÓMICA) */}
         {currentStep === 4 && (
           <div className="space-y-6 animate-in fade-in duration-300 max-w-4xl mx-auto">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-stone-800">
@@ -778,6 +861,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                 </p>
               </div>
 
+              {/* Counter Pill */}
               <div className="bg-stone-950 border border-amber-500/30 rounded-xl px-4 py-2.5 flex items-center gap-3 shrink-0">
                 <Sparkles className="w-4 h-4 text-amber-400" />
                 <div className="text-right">
@@ -789,6 +873,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               </div>
             </div>
 
+            {/* Category Filter Tabs */}
             <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar text-xs">
               {[
                 { id: 'all', label: 'Toda la Carta' },
@@ -812,6 +897,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               ))}
             </div>
 
+            {/* Dishes Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredMenuItems.map((dish) => {
                 const currentInOrder = selectedDishes.find((d) => d.dishId === dish.id);
@@ -827,12 +913,14 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                     }`}
                   >
                     <div>
+                      {/* Image & Badges */}
                       <div className="relative h-28 rounded-lg overflow-hidden bg-stone-900 mb-2.5">
                         <img
                           src={dish.image}
                           alt={dish.name}
                           className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
                           onError={(e) => {
+                            // Fallback image
                             (e.target as HTMLImageElement).src =
                               'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=400&q=80';
                           }}
@@ -853,6 +941,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                       </p>
                     </div>
 
+                    {/* Bottom: Price & Add / Quantity Buttons */}
                     <div className="mt-3 pt-2.5 border-t border-stone-800/80 flex items-center justify-between">
                       <span className="text-xs font-bold text-amber-400">
                         S/. {dish.price.toFixed(2)}
@@ -894,6 +983,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               })}
             </div>
 
+            {/* Selected dishes summary box */}
             {selectedDishes.length > 0 && (
               <div className="p-4 rounded-xl bg-amber-950/20 border border-amber-500/30 space-y-2">
                 <span className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
@@ -925,7 +1015,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
           </div>
         )}
 
-        {/* PASO 5: GARANTÍA CON TARJETA */}
+        {/* STEP 5: DEPÓSITO DE GARANTÍA CON TARJETA (PAGO REQUERIDO) */}
         {currentStep === 5 && selectedTable && (
           <div className="max-w-2xl mx-auto space-y-6 animate-in fade-in duration-300">
             
@@ -942,7 +1032,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               </p>
             </div>
 
-            {/* Botón de Autocompletar Demo */}
+            {/* Quick Demo Test Card Fill Button */}
             <div className="flex items-center justify-between p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
@@ -959,16 +1049,31 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               </button>
             </div>
 
-            {/* Desglose de Cobro */}
+            {/* Financial Breakdown Card */}
             <div className="p-4 rounded-xl bg-stone-950 border border-stone-800 space-y-3 text-xs">
               <h4 className="font-semibold text-stone-200 border-b border-stone-800 pb-2 flex items-center justify-between">
-                <span>Desglose del Depósito de Garantía</span>
+                <span>Desglose de Garantía y Pre-orden</span>
                 <span className="text-[11px] text-emerald-400 font-mono">100% Deducible en Sala</span>
               </h4>
 
               <div className="flex justify-between items-center text-stone-300">
-                <span>Depósito por Comensal ({selectedGuests} personas × S/. {DEPOSIT_PER_GUEST.toFixed(2)}):</span>
-                <span className="font-mono font-semibold text-stone-100">S/. {depositAmount.toFixed(2)}</span>
+                <div>
+                  <span>
+                    {dishesAmount === 0
+                      ? `Garantía por Comensal (${selectedGuests} personas × S/. ${DEPOSIT_PER_GUEST.toFixed(2)}):`
+                      : isDepositWaivedByPreOrder
+                        ? `Garantía Mínima de Mesa (${selectedGuests} personas × S/. ${DEPOSIT_PER_GUEST.toFixed(2)}):`
+                        : `Complemento hasta Garantía Mínima (S/. ${minimumDeposit.toFixed(2)}):`}
+                  </span>
+                  {isDepositWaivedByPreOrder && (
+                    <span className="block text-[10px] text-emerald-400">
+                      Exonerada: su pre-orden iguala o supera S/. {minimumDeposit.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+                <span className={`font-mono font-semibold ${isDepositWaivedByPreOrder ? 'text-emerald-400' : 'text-stone-100'}`}>
+                  {isDepositWaivedByPreOrder ? 'S/. 0.00 (Cubierta)' : `S/. ${depositAmount.toFixed(2)}`}
+                </span>
               </div>
 
               {selectedDishes.length > 0 && (
@@ -990,7 +1095,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               </div>
             </div>
 
-            {/* Tarjeta Visual */}
+            {/* Virtual Credit Card Mockup Display */}
             <div className="relative p-5 rounded-2xl bg-gradient-to-tr from-stone-950 via-stone-900 to-amber-950/40 border border-amber-500/30 shadow-xl text-stone-200 overflow-hidden">
               <div className="flex justify-between items-start mb-6">
                 <div className="flex items-center gap-2">
@@ -1024,9 +1129,10 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               </div>
             </div>
 
-            {/* Formulario de Entrada de Tarjeta */}
+            {/* Card Inputs Form */}
             <div className="space-y-4 bg-stone-950 p-5 rounded-2xl border border-stone-800">
               
+              {/* Card Number */}
               <div>
                 <label className="block text-xs font-semibold text-stone-300 mb-1.5">
                   Número de Tarjeta de Crédito o Débito <span className="text-rose-400">*</span>
@@ -1049,6 +1155,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                 {errors.cardNumber && <p className="text-[11px] text-rose-400 mt-1">{errors.cardNumber}</p>}
               </div>
 
+              {/* Card Holder */}
               <div>
                 <label className="block text-xs font-semibold text-stone-300 mb-1.5">
                   Nombre Impreso en la Tarjeta <span className="text-rose-400">*</span>
@@ -1060,7 +1167,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                     setCardData({ ...cardData, cardHolder: e.target.value.toUpperCase() });
                     if (errors.cardHolder) setErrors((prev) => ({ ...prev, cardHolder: '' }));
                   }}
-                  placeholder="Ej. CARLOS MENDOZA"
+                  placeholder="Ej. JUAN PÉREZ"
                   className={`w-full px-4 py-2.5 bg-stone-900 border rounded-xl text-stone-100 placeholder-stone-600 text-sm uppercase tracking-wide focus:outline-none focus:ring-2 transition-all ${
                     errors.cardHolder ? 'border-rose-500 focus:ring-rose-500/30' : 'border-stone-800 focus:ring-amber-400/40 focus:border-amber-400'
                   }`}
@@ -1068,6 +1175,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                 {errors.cardHolder && <p className="text-[11px] text-rose-400 mt-1">{errors.cardHolder}</p>}
               </div>
 
+              {/* Expiry & CVV */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-300 mb-1.5">
@@ -1114,6 +1222,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                 </div>
               </div>
 
+              {/* Checkbox Terms */}
               <div className="pt-2">
                 <label className="flex items-start gap-2.5 cursor-pointer">
                   <input
@@ -1126,7 +1235,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                     className="mt-0.5 w-4 h-4 rounded border-stone-700 bg-stone-900 text-amber-500 focus:ring-amber-400/30"
                   />
                   <span className="text-[11px] text-stone-400 leading-tight">
-                    Autorizo el cargo de <strong className="text-stone-200">S/. {totalAmountToPay.toFixed(2)}</strong> como depósito de garantía para la reserva de mesa. Entiendo que este importe se descontará en su totalidad de mi cuenta de consumo en el restaurante.
+                    Autorizo el cargo de <strong className="text-stone-200">S/. {totalAmountToPay.toFixed(2)}</strong> como garantía/adelanto de reserva (100% deducible de mi cuenta en sala). Acepto la política de cancelación: sin costo hasta <strong className="text-stone-300">24 h antes</strong>; pasado ese plazo o ante inasistencia, se retiene la garantía mínima (S/. {minimumDeposit.toFixed(2)}) y, si hubo pre-orden superior, el saldo restante se extorna a la tarjeta o queda como crédito en sala.
                   </span>
                 </label>
                 {errors.acceptedTerms && (
@@ -1136,6 +1245,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
 
             </div>
 
+            {/* Security Badge */}
             <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30 flex items-center gap-2.5 text-xs text-emerald-300">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
               <span>
@@ -1146,7 +1256,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
           </div>
         )}
 
-        {/* Botones de Navegación de Pie */}
+        {/* Footer Navigation Buttons */}
         <div className="mt-8 pt-5 border-t border-stone-800 flex items-center justify-between">
           {currentStep > 1 ? (
             <button

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Award, FileText, GitBranch, Layers, UserCheck, Code } from 'lucide-react';
+import { X, Award, FileText, GitBranch } from 'lucide-react';
 
 interface SustentacionModalProps {
   isOpen: boolean;

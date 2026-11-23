@@ -1,4 +1,5 @@
 import { RestaurantTable, MenuItem, ReservationData } from '../types';
+import { getLocalDateString } from '../utils/dateUtils';
 
 export const INITIAL_TABLES: RestaurantTable[] = [
   // Ventanales (Vista panorámica a la ciudad)
@@ -179,12 +180,8 @@ export const INITIAL_TABLES: RestaurantTable[] = [
   },
 ];
 
-// Helper para calcular fechas relativas dinámicas YYYY-MM-DD
-const getTodayDateString = (offsetDays = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().split('T')[0];
-};
+// Helper para formatear fecha local como YYYY-MM-DD
+const getTodayDateString = (offsetDays = 0) => getLocalDateString(offsetDays);
 
 export const INITIAL_RESERVATIONS: ReservationData[] = [
   {
@@ -231,9 +228,9 @@ export const INITIAL_RESERVATIONS: ReservationData[] = [
       cardLast4: '4242',
       cardBrand: 'visa',
       cardHolder: 'CARLOS MENDOZA',
-      depositAmount: 120.00,
+      depositAmount: 0,
       dishesAmount: 270.00,
-      totalPaid: 390.00,
+      totalPaid: 270.00,
       transactionId: 'TXN-VISA-984321',
       paidAt: '2026-10-24 14:31',
       status: 'aprobado',
@@ -276,9 +273,9 @@ export const INITIAL_RESERVATIONS: ReservationData[] = [
       cardLast4: '8812',
       cardBrand: 'mastercard',
       cardHolder: 'ELENA ROSTOVA',
-      depositAmount: 180.00,
+      depositAmount: 0,
       dishesAmount: 330.00,
-      totalPaid: 510.00,
+      totalPaid: 330.00,
       transactionId: 'TXN-MC-772109',
       paidAt: '2026-10-24 18:16',
       status: 'aprobado',
@@ -343,9 +340,9 @@ export const INITIAL_RESERVATIONS: ReservationData[] = [
       cardLast4: '3004',
       cardBrand: 'amex',
       cardHolder: 'MARIANA PAZ',
-      depositAmount: 60.00,
+      depositAmount: 0,
       dishesAmount: 88.00,
-      totalPaid: 148.00,
+      totalPaid: 88.00,
       transactionId: 'TXN-AMEX-100234',
       paidAt: '2026-10-25 11:02',
       status: 'aprobado',
@@ -388,9 +385,9 @@ export const INITIAL_RESERVATIONS: ReservationData[] = [
       cardLast4: '5561',
       cardBrand: 'visa',
       cardHolder: 'SANTIAGO MORALES',
-      depositAmount: 120.00,
+      depositAmount: 0,
       dishesAmount: 254.00,
-      totalPaid: 374.00,
+      totalPaid: 254.00,
       transactionId: 'TXN-VISA-881230',
       paidAt: '2026-10-25 15:02',
       status: 'aprobado',
@@ -679,8 +676,8 @@ export const MONTHLY_SALES_REPORT = [
 export const DISH_SALES_RANKING = [
   { id: 'm-2', name: 'Solomillo Wagyu Glaseado a la Trufa Negra', category: 'principales', unitsSold: 164, price: 85.00, totalRevenue: 13940.00, sharePct: 28.89, tag: 'Mayor Ingreso' },
   { id: 'm-1', name: 'Lubina Salteada al Azafrán & Espárragos', category: 'principales', unitsSold: 142, price: 68.00, totalRevenue: 9656.00, sharePct: 20.01, tag: 'Alta Demanda' },
-  { id: 'm-4', name: 'Tartar de Atún Rojo Bluefin con Palta', category: 'entradas', unitsSold: 188, price: 44.00, totalRevenue: 8272.00, sharePct: 17.14, tag: 'Más Vendido (Unidades)' },
-  { id: 'm-7', name: 'Cóctel Aura Botánico de Autor', category: 'bebidas', unitsSold: 210, price: 38.00, totalRevenue: 7980.00, sharePct: 16.54, tag: 'Top Cócteles' },
+  { id: 'm-4', name: 'Tartar de Atún Rojo Bluefin con Palta', category: 'entradas', unitsSold: 188, price: 44.00, totalRevenue: 8272.00, sharePct: 17.14, tag: 'Top Entradas' }, // <-- Ahora dice 'Top Entradas'
+  { id: 'm-7', name: 'Cóctel Aura Botánico de Autor', category: 'bebidas', unitsSold: 210, price: 38.00, totalRevenue: 7980.00, sharePct: 16.54, tag: 'Más Vendido (Unidades)' }, // <-- Ahora tiene la etiqueta que coincide con la tarjeta superior
   { id: 'm-5', name: 'Esfera Fondant de Chocolate 70%', category: 'postres', unitsSold: 155, price: 32.00, totalRevenue: 4960.00, sharePct: 10.28, tag: 'Top Postres' },
   { id: 'm-3', name: 'Carpaccio de Remolacha Asada & Queso', category: 'entradas', unitsSold: 96, price: 36.00, totalRevenue: 3456.00, sharePct: 7.16, tag: 'Entrada Ligera' },
 ];

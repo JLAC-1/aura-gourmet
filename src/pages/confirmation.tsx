@@ -1,7 +1,7 @@
 import React from 'react';
 import { ReservationData } from '../types';
 import { ReservationSummary } from '../components/ReservationSummary';
-import { ArrowLeft, CalendarDays } from 'lucide-react';
+import { ArrowLeft, } from 'lucide-react';
 
 interface ConfirmationProps {
   reservation: ReservationData | null;

@@ -7,7 +7,7 @@ interface MenuCardProps {
   onSelectForReservation?: (item: MenuItem) => void;
 }
 
-export const MenuCard: React.FC<MenuCardProps> = ({ item, onSelectForReservation }) => {
+export const MenuCard: React.FC<MenuCardProps> = React.memo(({ item, onSelectForReservation }) => {
   const [imageError, setImageError] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [currentSrc, setCurrentSrc] = useState(item.image);
@@ -116,4 +116,6 @@ export const MenuCard: React.FC<MenuCardProps> = ({ item, onSelectForReservation
       </div>
     </article>
   );
-};
+});
+
+MenuCard.displayName = 'MenuCard';

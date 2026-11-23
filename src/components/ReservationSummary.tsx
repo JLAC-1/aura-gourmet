@@ -4,8 +4,8 @@ import {
   CheckCircle2,
   Calendar,
   Clock,
-  Ticket,
   Users,
+  Ticket,
   Download,
   ArrowRight,
   CreditCard,
@@ -33,13 +33,13 @@ export const ReservationSummary: React.FC<ReservationSummaryProps> = ({
 
   return (
     <div className="max-w-2xl mx-auto bg-stone-900 border border-stone-800 rounded-2xl overflow-hidden shadow-2xl">
-      {/* Header banner */}
+      {/* Success Header banner */}
       <div className="bg-gradient-to-r from-emerald-950 via-stone-900 to-amber-950/40 p-6 sm:p-8 text-center border-b border-stone-800">
         <div className="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-500/60 flex items-center justify-center mx-auto mb-4 text-emerald-400">
           <CheckCircle2 className="w-9 h-9" />
         </div>
         <span className="text-xs font-semibold text-emerald-400 tracking-wider uppercase block mb-1">
-          ¡Amarre y Reserva Confirmados Exitosamente!
+          ¡Reserva y Garantía Confirmadas Exitosamente!
         </span>
         <h2 className="font-serif-display text-2xl sm:text-3xl font-bold text-stone-100">
           Esperamos su visita en Aura Gourmet
@@ -115,12 +115,12 @@ export const ReservationSummary: React.FC<ReservationSummaryProps> = ({
           </div>
         </div>
 
-        {/* PAYMENT / AMARRE VOUCHER SECTION */}
+        {/* PAYMENT / GUARANTEE VOUCHER SECTION */}
         <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-r from-stone-950 via-emerald-950/20 to-stone-950 border border-emerald-500/40 space-y-3 text-xs">
           <div className="flex items-center justify-between pb-2 border-b border-stone-800">
             <span className="font-bold text-emerald-400 flex items-center gap-1.5 text-xs uppercase tracking-wider">
               <CreditCard className="w-4 h-4" />
-              Comprobante de Amarre Pagado con Tarjeta
+              Comprobante de Garantía Pagado con Tarjeta
             </span>
             <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[11px] font-bold border border-emerald-500/30">
               ESTADO: APROBADO
@@ -150,10 +150,15 @@ export const ReservationSummary: React.FC<ReservationSummaryProps> = ({
 
           <div className="pt-2 border-t border-stone-800/80 flex items-center justify-between">
             <div>
-              <span className="text-stone-400 text-xs">Total del Depósito de Garantía:</span>
+              <span className="text-stone-400 text-xs">Total Pagado en Garantía / Pre-orden:</span>
               <span className="block text-[10px] text-stone-500">
-                (Garantía por comensal S/. {payment?.depositAmount ? payment.depositAmount.toFixed(2) : (reservation.guests * 30).toFixed(2)}
-                {payment?.dishesAmount ? ` + Platos S/. ${payment.dishesAmount.toFixed(2)}` : ''})
+                {payment
+                  ? payment.depositAmount === 0 && payment.dishesAmount > 0
+                    ? `(Garantía exonerada por pre-orden · Platos S/. ${payment.dishesAmount.toFixed(2)})`
+                    : payment.dishesAmount > 0
+                      ? `(Complemento garantía S/. ${payment.depositAmount.toFixed(2)} + Platos S/. ${payment.dishesAmount.toFixed(2)})`
+                      : `(Garantía por comensal S/. ${payment.depositAmount.toFixed(2)})`
+                  : `(Garantía por comensal S/. ${(reservation.guests * 30).toFixed(2)})`}
               </span>
             </div>
             <span className="text-base font-bold font-mono text-amber-400">
@@ -166,7 +171,7 @@ export const ReservationSummary: React.FC<ReservationSummaryProps> = ({
           </div>
         </div>
 
-        {/* PRE-ORDERED DISHES SECTION */}
+        {/* PRE-ORDERED DISHES SECTION (if any) */}
         {hasDishes && (
           <div className="p-4 rounded-xl bg-stone-950 border border-stone-800 space-y-3 text-xs">
             <div className="flex items-center justify-between pb-2 border-b border-stone-800">
@@ -212,9 +217,14 @@ export const ReservationSummary: React.FC<ReservationSummaryProps> = ({
           )}
         </div>
 
-        {/* Tolerance policy */}
-        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300/90 leading-relaxed">
-          <strong>Política de tolerancia:</strong> Mantenemos su mesa reservada hasta 15 minutos después de la hora indicada. Si experimenta demoras, puede comunicarse directamente con nuestro maître al +51 (1) 619-8900.
+        {/* Tolerance & Cancellation policy */}
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300/90 leading-relaxed space-y-1.5">
+          <p>
+            <strong>Política de tolerancia:</strong> Mantenemos su mesa reservada hasta 15 minutos después de la hora indicada. Si experimenta demoras, comuníquese con nuestro maître al +51 (1) 619-8900.
+          </p>
+          <p className="text-amber-200/80 text-[11px]">
+            <strong>Cancelación y reprogramación:</strong> Sin penalidad hasta <strong>24 horas antes</strong>. Pasado ese plazo o ante inasistencia, se retiene la garantía mínima de mesa (S/. {(reservation.guests * 30).toFixed(2)}) y, si realizó una pre-orden de platos mayor, el saldo restante se extorna a la misma tarjeta o queda como crédito a favor en sala.
+          </p>
         </div>
 
         {/* Action Buttons */}

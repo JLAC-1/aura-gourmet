@@ -1,22 +1,37 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback, lazy, Suspense } from 'react';
 import { useReservations } from './hooks/useReservations';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
-import { Home } from './pages/Home';
-import { Menu } from './pages/Menu';
-import { Reservations } from './pages/Reservations';
-import { Confirmation } from './pages/Confirmation';
-import { Admin } from './pages/Admin';
-import { Login } from './pages/Login';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ReservationData, MenuItem } from './types';
 import { CheckCircle2, AlertCircle, Info } from 'lucide-react';
+
+// Carga diferida de vistas (Code Splitting para mejorar tiempo de carga inicial)
+const Home = lazy(() => import('./pages/Home').then((m) => ({ default: m.Home })));
+const Menu = lazy(() => import('./pages/Menu').then((m) => ({ default: m.Menu })));
+const Reservations = lazy(() =>
+  import('./pages/Reservations').then((m) => ({ default: m.Reservations }))
+);
+const Confirmation = lazy(() =>
+  import('./pages/confirmation').then((m) => ({ default: m.Confirmation }))
+);
+const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin })));
+const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+
+const PageLoader: React.FC = () => (
+  <div className="min-h-[50vh] flex flex-col items-center justify-center gap-3 text-stone-400 text-xs">
+    <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
+    <span>Cargando sección...</span>
+  </div>
+);
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('home');
   const [confirmedReservation, setConfirmedReservation] = useState<ReservationData | null>(null);
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
+  const [preselectedDish, setPreselectedDish] = useState<MenuItem | null>(null);
 
-  // Core reservation state & business logic hook
+  // Estado global y lógica de reservas desde Context API + useReducer
   const {
     reservations,
     tables,
@@ -37,33 +52,49 @@ export default function App() {
     createReservation,
     updateReservationStatus,
     cancelReservation,
+    reassignReservationTable,
     resetToInitialData,
     notification,
   } = useReservations();
 
-  // Handler when a reservation is successfully created
-  const handleReservationComplete = (newRes: ReservationData) => {
+  // Manejadores memorizados con useCallback para evitar re-renders innecesarios
+  const handleReservationComplete = useCallback((newRes: ReservationData) => {
     setConfirmedReservation(newRes);
     setActiveTab('confirmacion');
-  };
+  }, []);
 
-  // Handler when user clicks "Degustar en Reserva" from Menu page
-  const handleSelectDishForReservation = (_dish: MenuItem) => {
+  const handleSelectDishForReservation = useCallback((dish: MenuItem) => {
+    setPreselectedDish(dish);
     setActiveTab('reservas');
-  };
+  }, []);
 
-  // Handler when Admin clicks "Ver Comprobante"
-  const handleViewReservationFromAdmin = (res: ReservationData) => {
+  const handleViewReservationFromAdmin = useCallback((res: ReservationData) => {
     setConfirmedReservation(res);
     setActiveTab('confirmacion');
-  };
+  }, []);
+
+  const handleGoHome = useCallback(() => setActiveTab('home'), []);
+  const handleGoToReservations = useCallback(() => setActiveTab('reservas'), []);
+  const handleGoToMenu = useCallback(() => setActiveTab('menu'), []);
+  const handleGoToAdmin = useCallback(() => setActiveTab('admin'), []);
+  const handleClearPreselectedDish = useCallback(() => setPreselectedDish(null), []);
+
+  const handleNewReservation = useCallback(() => {
+    setSelectedTableId(null);
+    setActiveTab('reservas');
+  }, [setSelectedTableId]);
+
+  const handleAdminLogout = useCallback(() => {
+    setIsAdminLoggedIn(false);
+    setActiveTab('home');
+  }, []);
 
   const isFullAdminView = activeTab === 'admin' && isAdminLoggedIn;
 
   return (
     <div className="min-h-screen bg-stone-900 text-stone-100 flex flex-col font-sans selection:bg-amber-500/30 selection:text-amber-200">
       
-      {/* Top Navbar (hidden in full SB Admin mode to avoid duplicate topbars) */}
+      {/* Barra superior (oculta en modo Admin completo) */}
       {!isFullAdminView && (
         <Navbar
           activeTab={activeTab}
@@ -71,7 +102,7 @@ export default function App() {
         />
       )}
 
-      {/* Floating Notification Toast */}
+      {/* Notificación flotante */}
       {notification && (
         <div className="fixed bottom-6 right-6 z-50 animate-in slide-in-from-bottom-4 duration-300">
           <div
@@ -95,86 +126,86 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Dynamic View Content */}
+      {/* Contenido principal con ErrorBoundary y Suspense */}
       <main className={`flex-1 ${isFullAdminView ? 'w-full' : 'max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8'}`}>
-        
-        {activeTab === 'home' && (
-          <Home
-            onGoToReservations={() => setActiveTab('reservas')}
-            onGoToMenu={() => setActiveTab('menu')}
-            onGoToAdmin={() => setActiveTab('admin')}
-            tables={tables}
-          />
-        )}
+        <ErrorBoundary>
+          <Suspense fallback={<PageLoader />}>
+            {activeTab === 'home' && (
+              <Home
+                onGoToReservations={handleGoToReservations}
+                onGoToMenu={handleGoToMenu}
+                onGoToAdmin={handleGoToAdmin}
+                tables={tables}
+              />
+            )}
 
-        {activeTab === 'menu' && (
-          <Menu
-            onSelectDishForReservation={handleSelectDishForReservation}
-            onGoToReservations={() => setActiveTab('reservas')}
-          />
-        )}
+            {activeTab === 'menu' && (
+              <Menu
+                onSelectDishForReservation={handleSelectDishForReservation}
+                onGoToReservations={handleGoToReservations}
+              />
+            )}
 
-        {activeTab === 'reservas' && (
-          <Reservations
-            tables={tables}
-            selectedDate={selectedDate}
-            setSelectedDate={setSelectedDate}
-            selectedShift={selectedShift}
-            setSelectedShift={setSelectedShift}
-            selectedTime={selectedTime}
-            setSelectedTime={setSelectedTime}
-            selectedGuests={selectedGuests}
-            setSelectedGuests={setSelectedGuests}
-            selectedZone={selectedZone}
-            setSelectedZone={setSelectedZone}
-            selectedTableId={selectedTableId}
-            setSelectedTableId={setSelectedTableId}
-            selectedTable={selectedTable}
-            onCreateReservation={createReservation}
-            onReservationComplete={handleReservationComplete}
-          />
-        )}
+            {activeTab === 'reservas' && (
+              <Reservations
+                tables={tables}
+                selectedDate={selectedDate}
+                setSelectedDate={setSelectedDate}
+                selectedShift={selectedShift}
+                setSelectedShift={setSelectedShift}
+                selectedTime={selectedTime}
+                setSelectedTime={setSelectedTime}
+                selectedGuests={selectedGuests}
+                setSelectedGuests={setSelectedGuests}
+                selectedZone={selectedZone}
+                setSelectedZone={setSelectedZone}
+                selectedTableId={selectedTableId}
+                setSelectedTableId={setSelectedTableId}
+                selectedTable={selectedTable}
+                initialSelectedDish={preselectedDish}
+                onClearInitialSelectedDish={handleClearPreselectedDish}
+                onCreateReservation={createReservation}
+                onReservationComplete={handleReservationComplete}
+              />
+            )}
 
-        {activeTab === 'confirmacion' && (
-          <Confirmation
-            reservation={confirmedReservation}
-            onNewReservation={() => {
-              setSelectedTableId(null);
-              setActiveTab('reservas');
-            }}
-            onGoHome={() => setActiveTab('home')}
-            onGoAdmin={() => setActiveTab('admin')}
-          />
-        )}
+            {activeTab === 'confirmacion' && (
+              <Confirmation
+                reservation={confirmedReservation}
+                onNewReservation={handleNewReservation}
+                onGoHome={handleGoHome}
+                onGoAdmin={handleGoToAdmin}
+              />
+            )}
 
-        {/* Admin Routing: If not logged in -> Login Screen; If logged in -> Full SB Admin Panel */}
-        {activeTab === 'admin' && !isAdminLoggedIn && (
-          <Login
-            onLoginSuccess={() => setIsAdminLoggedIn(true)}
-            onBackToHome={() => setActiveTab('home')}
-          />
-        )}
+            {/* Acceso y Panel Maître */}
+            {activeTab === 'admin' && !isAdminLoggedIn && (
+              <Login
+                onLoginSuccess={() => setIsAdminLoggedIn(true)}
+                onBackToHome={handleGoHome}
+              />
+            )}
 
-        {activeTab === 'admin' && isAdminLoggedIn && (
-          <Admin
-            reservations={reservations}
-            tables={tables}
-            stats={stats}
-            onUpdateStatus={updateReservationStatus}
-            onCancelReservation={cancelReservation}
-            onResetData={resetToInitialData}
-            onSelectReservationForView={handleViewReservationFromAdmin}
-            onLogout={() => {
-              setIsAdminLoggedIn(false);
-              setActiveTab('home');
-            }}
-            onBackToClientSite={() => setActiveTab('home')}
-          />
-        )}
-
+            {activeTab === 'admin' && isAdminLoggedIn && (
+              <Admin
+                reservations={reservations}
+                tables={tables}
+                stats={stats}
+                onUpdateStatus={updateReservationStatus}
+                onCancelReservation={cancelReservation}
+                onReassignTable={reassignReservationTable}
+                onCreateReservation={createReservation}
+                onResetData={resetToInitialData}
+                onSelectReservationForView={handleViewReservationFromAdmin}
+                onLogout={handleAdminLogout}
+                onBackToClientSite={handleGoHome}
+              />
+            )}
+          </Suspense>
+        </ErrorBoundary>
       </main>
 
-      {/* Footer (hidden in full SB Admin mode) */}
+      {/* Pie de página (oculto en modo Admin completo) */}
       {!isFullAdminView && (
         <Footer
           setActiveTab={setActiveTab}
