@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ReservationData, RestaurantTable, MenuItem } from '../types';
+import { CreateReservationInput } from '../context/ReservationContext';
 import { getLocalDateString } from '../utils/dateUtils';
 import { Panelbarra } from '../components/admin/Panelbarra';
 import { Panelmenu, AdminSection } from '../components/admin/Panelmenu';
@@ -49,7 +50,7 @@ interface AdminProps {
   onUpdateStatus: (id: string, status: 'confirmada' | 'en_mesa' | 'completada' | 'cancelada') => void;
   onCancelReservation: (id: string) => void;
   onReassignTable?: (reservationId: string, newTableId: string, reason?: string) => boolean;
-  onCreateReservation?: (data: any) => { success: boolean; reservation?: ReservationData; error?: string };
+  onCreateReservation?: (data: CreateReservationInput) => { success: boolean; reservation?: ReservationData; error?: string };
   onResetData: () => void;
   onSelectReservationForView: (reservation: ReservationData) => void;
   onLogout: () => void;
@@ -59,7 +60,6 @@ interface AdminProps {
 export const Admin: React.FC<AdminProps> = ({
   reservations,
   tables,
-  stats: _stats,
   onUpdateStatus,
   onCancelReservation,
   onReassignTable,
@@ -1027,7 +1027,7 @@ export const Admin: React.FC<AdminProps> = ({
                             <label className="block text-stone-300 font-semibold mb-1">Categorí­a *</label>
                             <select
                               value={dishFormCategory}
-                              onChange={(e) => setDishFormCategory(e.target.value as any)}
+                              onChange={(e) => setDishFormCategory(e.target.value as MenuItem['category'])}
                               className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-stone-100 focus:outline-none focus:border-amber-400"
                             >
                               <option value="entradas">Entradas</option>
@@ -1055,7 +1055,7 @@ export const Admin: React.FC<AdminProps> = ({
                             <label className="block text-stone-300 font-semibold mb-1">Estado Operativo</label>
                             <select
                               value={dishFormStatus}
-                              onChange={(e) => setDishFormStatus(e.target.value as any)}
+                              onChange={(e) => setDishFormStatus(e.target.value as 'activo' | 'inactivo')}
                               className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-stone-100 focus:outline-none focus:border-amber-400"
                             >
                               <option value="activo">Activo (Disponible en carta)</option>

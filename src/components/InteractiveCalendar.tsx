@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Check } from 'lucide-react';
 
+
 interface InteractiveCalendarProps {
   selectedDate: string; // YYYY-MM-DD
   onSelectDate: (date: string) => void;
@@ -70,7 +71,7 @@ export const InteractiveCalendar: React.FC<InteractiveCalendarProps> = ({
 
   // Navegación con flechas del teclado entre los días activos del mes
   const handleDayKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentDay: number) => {
-    let offset = 0;
+    let offset: number;
     if (e.key === 'ArrowRight') offset = 1;
     else if (e.key === 'ArrowLeft') offset = -1;
     else if (e.key === 'ArrowDown') offset = 7;

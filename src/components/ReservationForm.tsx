@@ -90,11 +90,23 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
     notes: '',
   });
 
-  // Paso 4: Platos seleccionados
-  const [selectedDishes, setSelectedDishes] = useState<SelectedDishItem[]>([]);
+  // Step 4: Selected Dishes (pre-orden gastronómica)
+  const [selectedDishes, setSelectedDishes] = useState<SelectedDishItem[]>(() => {
+    if (!initialSelectedDish) return [];
+    return [
+      {
+        dishId: initialSelectedDish.id,
+        name: initialSelectedDish.name,
+        price: initialSelectedDish.price,
+        quantity: 1,
+        category: initialSelectedDish.category,
+        image: initialSelectedDish.image,
+      },
+    ];
+  });
   const [dishCategoryFilter, setDishCategoryFilter] = useState<string>('all');
 
-  // Paso 5: Tarjeta y Pago de Garantía
+  // Step 5: Card Payment (Depósito de garantía con tarjeta)
   const [cardData, setCardData] = useState({
     cardNumber: '',
     cardHolder: '',
@@ -103,29 +115,14 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
     acceptedTerms: false,
   });
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
-  
+
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // Si se eligió un plato desde la carta principal
+  // Limpiar el plato preseleccionado del estado padre al montar
   useEffect(() => {
-    if (initialSelectedDish) {
-      setSelectedDishes((prev) => {
-        const exists = prev.find((d) => d.dishId === initialSelectedDish.id);
-        if (exists) return prev;
-        return [
-          ...prev,
-          {
-            dishId: initialSelectedDish.id,
-            name: initialSelectedDish.name,
-            price: initialSelectedDish.price,
-            quantity: 1,
-            category: initialSelectedDish.category,
-            image: initialSelectedDish.image,
-          },
-        ];
-      });
-      if (onClearInitialSelectedDish) onClearInitialSelectedDish();
+    if (initialSelectedDish && onClearInitialSelectedDish) {
+      onClearInitialSelectedDish();
     }
   }, [initialSelectedDish, onClearInitialSelectedDish]);
 
@@ -423,7 +420,7 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
             origin: { y: 0.6 },
             colors: ['#f59e0b', '#10b981', '#fbbf24', '#ffffff'],
           });
-        } catch (e) {
+        } catch {
           // Fallback silencioso
         }
 

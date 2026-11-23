@@ -43,8 +43,42 @@ export const LiveEnvironmentBanner: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadLiveApis();
-  }, [loadLiveApis]);
+    let cancelled = false;
+
+    const initLiveApis = async () => {
+      try {
+        const [weatherResult, exchangeResult] = await Promise.all([
+          fetchLimaWeather(),
+          fetchExchangeRate(),
+        ]);
+        if (!cancelled) {
+          setWeather(weatherResult);
+          setExchange(exchangeResult);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? 'No se pudo conectar con el servicio meteorológico en este momento.'
+              : 'Error al consultar APIs externas.'
+          );
+          try {
+            const fallbackExchange = await fetchExchangeRate();
+            if (!cancelled) setExchange(fallbackExchange);
+          } catch {
+            // Ignorar
+          }
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    initLiveApis();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (loading) {
     return (

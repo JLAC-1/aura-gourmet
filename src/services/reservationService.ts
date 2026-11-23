@@ -4,8 +4,7 @@ export function calculateTableStatusesForSlot(
   baseTables: RestaurantTable[],
   reservations: ReservationData[],
   selectedDate: string,
-  selectedShift: 'almuerzo' | 'cena',
-  _selectedTime?: string
+  selectedShift: 'almuerzo' | 'cena'
 ): RestaurantTable[] {
   const activeReservationsOnDate = reservations.filter(
     (res) => res.date === selectedDate && res.shift === selectedShift && res.status !== 'cancelada'

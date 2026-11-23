@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import React, { createContext, useContext, useReducer, useState, useEffect, useMemo, useCallback } from 'react';
 import { RestaurantTable, ReservationData, SelectedDishItem, PaymentData } from '../types';
 import { INITIAL_TABLES, INITIAL_RESERVATIONS } from '../data/mockData';
@@ -203,22 +204,23 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
       baseTables,
       reservations,
       selectedDate,
-      selectedShift,
-      selectedTime
+      selectedShift
     );
-  }, [baseTables, reservations, selectedDate, selectedShift, selectedTime]);
+  }, [baseTables, reservations, selectedDate, selectedShift]);
 
   // Limpiar mesa seleccionada si deja de estar disponible al cambiar fecha/turno
   useEffect(() => {
-    if (selectedTableId) {
-      const currentSelectedTable = computedTables.find((t) => t.id === selectedTableId);
-      if (currentSelectedTable && currentSelectedTable.status !== 'disponible') {
+    if (!selectedTableId) return;
+    const currentSelectedTable = computedTables.find((t) => t.id === selectedTableId);
+    if (currentSelectedTable && currentSelectedTable.status !== 'disponible') {
+      const timer = setTimeout(() => {
         setSelectedTableId(null);
         showNotification(
           `La mesa ${currentSelectedTable.number} no está disponible para la fecha/horario seleccionado. Por favor elija otra mesa.`,
           'info'
         );
-      }
+      }, 0);
+      return () => clearTimeout(timer);
     }
   }, [selectedDate, selectedShift, computedTables, selectedTableId, showNotification]);
 
