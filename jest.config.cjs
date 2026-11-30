@@ -3,6 +3,7 @@ module.exports = {
   setupFilesAfterEnv: ['<rootDir>/src/setupTests.ts'],
   moduleNameMapper: {
     '\\.(css|less|scss|sass)$': 'identity-obj-proxy',
+    '^(.*/)?utils/env$': '<rootDir>/src/utils/__mocks__/env.ts',
   },
   transform: {
     '^.+\\.(ts|tsx|js|jsx)$': 'babel-jest',

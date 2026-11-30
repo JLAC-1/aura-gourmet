@@ -15,7 +15,8 @@
     "lucide-react": "^1.61.0",
     "motion": "^14.6.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "sweetalert2": "^11.26.26"
   },
   "devDependencies": {
     "@babel/core": "^8.1.3",

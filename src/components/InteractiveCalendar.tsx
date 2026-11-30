@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Check } from 'lucide-react';
-
+import { formatLocalDate, getLocalDateString } from '../utils/dateUtils';
 
 interface InteractiveCalendarProps {
   selectedDate: string; // YYYY-MM-DD
@@ -26,24 +26,18 @@ export const InteractiveCalendar: React.FC<InteractiveCalendarProps> = ({
 
   const weekDayHeaders = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
-  // Quick helper dates
+  // Quick helper dates (en hora local del navegador)
   const today = new Date();
-  const todayStr = today.toISOString().split('T')[0];
+  const todayStr = formatLocalDate(today);
 
-  const getOffsetDateStr = (days: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    return d.toISOString().split('T')[0];
-  };
-
-  const tomorrowStr = getOffsetDateStr(1);
-  const dayAfterTomorrowStr = getOffsetDateStr(2);
+  const tomorrowStr = getLocalDateString(1);
+  const dayAfterTomorrowStr = getLocalDateString(2);
   const weekendStr = (() => {
     const d = new Date();
     const dayOfWeek = d.getDay();
     const daysUntilSaturday = (6 - dayOfWeek + 7) % 7 || 7;
     d.setDate(d.getDate() + daysUntilSaturday);
-    return d.toISOString().split('T')[0];
+    return formatLocalDate(d);
   })();
 
   const isTodayMonday = today.getDay() === 1;
@@ -60,6 +54,14 @@ export const InteractiveCalendar: React.FC<InteractiveCalendarProps> = ({
     }
   };
 
+  const selectDateAndSyncMonth = (dateStr: string) => {
+    const parts = dateStr.split('-').map(Number);
+    if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+      setCurrentYear(parts[0]);
+      setCurrentMonth(parts[1] - 1);
+    }
+    onSelectDate(dateStr);
+  };
   const handleNextMonth = () => {
     if (currentMonth === 11) {
       setCurrentMonth(0);
@@ -148,13 +150,13 @@ export const InteractiveCalendar: React.FC<InteractiveCalendarProps> = ({
           <button
             type="button"
             disabled={isTodayMonday}
-            onClick={() => onSelectDate(todayStr)}
+            onClick={() => selectDateAndSyncMonth(todayStr)}
             aria-pressed={selectedDate === todayStr}
             aria-label={isTodayMonday ? 'Hoy, lunes cerrado por descanso' : `Seleccionar hoy (${todayStr})`}
             title={isTodayMonday ? 'Lunes: Cerrado por descanso' : undefined}
             className={`py-2 px-3 rounded-xl border text-center transition-all flex items-center justify-center gap-1.5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               isTodayMonday
-                ? 'bg-stone-900/40 border-stone-800/40 text-stone-600 opacity-50 cursor-not-allowed line-through'
+                ? 'bg-stone-900/80 border-rose-500/30 text-rose-300/90 cursor-not-allowed line-through'
                 : selectedDate === todayStr
                 ? 'bg-amber-400 text-stone-950 border-amber-400 font-bold shadow-xs'
                 : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700 hover:text-white'
@@ -167,13 +169,13 @@ export const InteractiveCalendar: React.FC<InteractiveCalendarProps> = ({
           <button
             type="button"
             disabled={isTomorrowMonday}
-            onClick={() => onSelectDate(tomorrowStr)}
+            onClick={() => selectDateAndSyncMonth(tomorrowStr)}
             aria-pressed={selectedDate === tomorrowStr}
             aria-label={isTomorrowMonday ? 'Mañana, lunes cerrado por descanso' : `Seleccionar mañana (${tomorrowStr})`}
             title={isTomorrowMonday ? 'Lunes: Cerrado por descanso' : undefined}
             className={`py-2 px-3 rounded-xl border text-center transition-all flex items-center justify-center gap-1.5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               isTomorrowMonday
-                ? 'bg-stone-900/40 border-stone-800/40 text-stone-600 opacity-50 cursor-not-allowed line-through'
+                ? 'bg-stone-900/80 border-rose-500/30 text-rose-300/90 cursor-not-allowed line-through'
                 : selectedDate === tomorrowStr
                 ? 'bg-amber-400 text-stone-950 border-amber-400 font-bold shadow-xs'
                 : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700 hover:text-white'
@@ -185,7 +187,7 @@ export const InteractiveCalendar: React.FC<InteractiveCalendarProps> = ({
 
           <button
             type="button"
-            onClick={() => onSelectDate(dayAfterTomorrowStr)}
+            onClick={() => selectDateAndSyncMonth(dayAfterTomorrowStr)}
             aria-pressed={selectedDate === dayAfterTomorrowStr}
             aria-label={`Seleccionar fecha en 2 días (${dayAfterTomorrowStr})`}
             className={`py-2 px-3 rounded-xl border text-center transition-all flex items-center justify-center gap-1.5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
@@ -199,7 +201,7 @@ export const InteractiveCalendar: React.FC<InteractiveCalendarProps> = ({
 
           <button
             type="button"
-            onClick={() => onSelectDate(weekendStr)}
+            onClick={() => selectDateAndSyncMonth(weekendStr)}
             aria-pressed={selectedDate === weekendStr}
             aria-label={`Seleccionar sábado próximo (${weekendStr})`}
             className={`py-2 px-3 rounded-xl border text-center transition-all flex items-center justify-center gap-1.5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
@@ -292,7 +294,7 @@ export const InteractiveCalendar: React.FC<InteractiveCalendarProps> = ({
                   : isPast
                   ? 'text-stone-600 opacity-40 cursor-not-allowed'
                   : isMonday
-                  ? 'text-stone-600 bg-stone-900/20 opacity-40 cursor-not-allowed line-through hover:opacity-40'
+                  ? 'text-stone-400/75 bg-stone-900/40 border border-stone-800/40 cursor-not-allowed line-through'
                   : isToday
                   ? 'bg-stone-850 text-amber-300 border border-amber-500/40 hover:bg-stone-800 font-semibold'
                   : 'bg-stone-900/60 text-stone-300 hover:bg-stone-800 hover:text-white border border-stone-800/40'

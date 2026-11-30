@@ -6,6 +6,7 @@ import { ShieldCheck, Users, CreditCard, Utensils } from 'lucide-react';
 
 interface ReservationsPageProps {
   tables: RestaurantTable[];
+  menuItems?: MenuItem[];
   selectedDate: string;
   setSelectedDate: (date: string) => void;
   selectedShift: 'almuerzo' | 'cena';
@@ -104,6 +105,7 @@ export const Reservations: React.FC<ReservationsPageProps> = (props) => {
       <div className="max-w-4xl mx-auto">
         <ReservationForm
           tables={props.tables}
+          menuItems={props.menuItems}
           selectedDate={props.selectedDate}
           setSelectedDate={props.setSelectedDate}
           selectedShift={props.selectedShift}

@@ -31,12 +31,19 @@ export const Confirmation: React.FC<ConfirmationProps> = ({
   }
 
   return (
-    <div className="py-8 sm:py-12">
-      <div className="mb-6 max-w-2xl mx-auto flex items-center justify-between">
-        <button onClick={onGoHome} className="text-xs text-stone-400 hover:text-stone-200 flex items-center gap-1.5">
-          <ArrowLeft className="w-3.5 h-3.5" /> Volver al Inicio
+    <div className="py-8 sm:py-12 print:py-0">
+      <div className="mb-6 max-w-2xl mx-auto flex items-center justify-between print:mb-2 print:justify-end">
+        <button
+          onClick={onGoHome}
+          className="text-xs text-stone-400 hover:text-stone-200 flex items-center gap-1.5 transition-colors print:hidden"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Volver al Inicio</span>
         </button>
-        <span className="text-xs text-stone-500 font-mono">Emisión: {reservation.createdAt}</span>
+
+        <span className="text-xs text-stone-500 font-mono print:text-stone-700">
+          Emisión: {reservation.createdAt}
+        </span>
       </div>
 
       <ReservationSummary

@@ -22,3 +22,18 @@
   background: #44403c;
   border-radius: 4px;
 }
+@media print {
+  @page {
+    size: A4;
+    margin: 7mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #1c1917 !important;
+  }
+  main {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }  
+}

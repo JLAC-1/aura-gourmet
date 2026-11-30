@@ -35,6 +35,7 @@ export default function App() {
   const {
     reservations,
     tables,
+    menuItems,
     stats,
     selectedDate,
     setSelectedDate,
@@ -53,6 +54,10 @@ export default function App() {
     updateReservationStatus,
     cancelReservation,
     reassignReservationTable,
+    addDish,
+    updateDish,
+    toggleDishStatus,
+    deleteDish,
     resetToInitialData,
     notification,
   } = useReservations();
@@ -141,6 +146,7 @@ export default function App() {
 
             {activeTab === 'menu' && (
               <Menu
+                menuItems={menuItems}
                 onSelectDishForReservation={handleSelectDishForReservation}
                 onGoToReservations={handleGoToReservations}
               />
@@ -149,6 +155,7 @@ export default function App() {
             {activeTab === 'reservas' && (
               <Reservations
                 tables={tables}
+                menuItems={menuItems}
                 selectedDate={selectedDate}
                 setSelectedDate={setSelectedDate}
                 selectedShift={selectedShift}
@@ -190,11 +197,16 @@ export default function App() {
               <Admin
                 reservations={reservations}
                 tables={tables}
+                menuItems={menuItems}
                 stats={stats}
                 onUpdateStatus={updateReservationStatus}
                 onCancelReservation={cancelReservation}
                 onReassignTable={reassignReservationTable}
                 onCreateReservation={createReservation}
+                onAddDish={addDish}
+                onUpdateDish={updateDish}
+                onToggleDishStatus={toggleDishStatus}
+                onDeleteDish={deleteDish}
                 onResetData={resetToInitialData}
                 onSelectReservationForView={handleViewReservationFromAdmin}
                 onLogout={handleAdminLogout}

@@ -1,10 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 import { RestaurantTable, ReservationData, MenuItem, SelectedDishItem, PaymentData } from '../types';
 import { RestaurantMap } from './RestaurantMap';
 import { InteractiveCalendar } from './InteractiveCalendar';
 import { TIME_SLOTS, MENU_ITEMS } from '../data/mockData';
-import { getLocalDateString } from '../utils/dateUtils';
+import {
+  getLocalDateString,
+  getAvailableSlotsForDateAndShift,
+  isTimeSlotPastForDate,
+} from '../utils/dateUtils';
 import {
   User,
   Mail,
@@ -29,6 +33,7 @@ import {
 
 interface ReservationFormProps {
   tables: RestaurantTable[];
+  menuItems?: MenuItem[];
   selectedDate: string;
   setSelectedDate: (date: string) => void;
   selectedShift: 'almuerzo' | 'cena';
@@ -62,6 +67,7 @@ interface ReservationFormProps {
 
 export const ReservationForm: React.FC<ReservationFormProps> = ({
   tables,
+  menuItems = MENU_ITEMS,
   selectedDate,
   setSelectedDate,
   selectedShift,
@@ -135,6 +141,9 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
   const totalAmountToPay = depositAmount + dishesAmount;
 
   // Helper to determine day of week for selectedDate (0 = Domingo, 1 = Lunes, ...)
+  const todayStr = getLocalDateString(0);
+  const isSelectedToday = selectedDate === todayStr;
+
   const selectedDayOfWeek = (() => {
     if (!selectedDate) return -1;
     const parts = selectedDate.split('-').map(Number);
@@ -145,13 +154,54 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
   const isMonday = selectedDayOfWeek === 1;
   const isSunday = selectedDayOfWeek === 0;
 
-  // Auto-switch to almuerzo if Sunday is selected and shift is currently cena
+  const availableLunchSlots = useMemo(
+    () => getAvailableSlotsForDateAndShift(selectedDate, 'almuerzo', TIME_SLOTS),
+    [selectedDate]
+  );
+  const availableDinnerSlots = useMemo(
+    () => getAvailableSlotsForDateAndShift(selectedDate, 'cena', TIME_SLOTS),
+    [selectedDate]
+  );
+  const isLunchUnavailable = isMonday || availableLunchSlots.length === 0;
+  const isDinnerUnavailable = isMonday || isSunday || availableDinnerSlots.length === 0;
+  const noShiftsAvailableToday =
+    isSelectedToday && !isMonday && availableLunchSlots.length === 0 && availableDinnerSlots.length === 0;
+  const currentShiftSlots = useMemo(
+    () => (selectedShift === 'almuerzo' ? availableLunchSlots : availableDinnerSlots),
+    [selectedShift, availableLunchSlots, availableDinnerSlots]
+  );
+
+  // Auto-ajustar turno y hora válidos al cambiar fecha o si el turno/hora de hoy ya venció
   useEffect(() => {
-    if (isSunday && selectedShift === 'cena') {
+    if (isMonday) return;
+
+    if (selectedShift === 'cena' && availableDinnerSlots.length === 0 && availableLunchSlots.length > 0) {
       setSelectedShift('almuerzo');
-      setSelectedTime('13:30');
+      setSelectedTime(availableLunchSlots.includes('13:30') ? '13:30' : availableLunchSlots[0]);
+      return;
     }
-  }, [isSunday, selectedShift, setSelectedShift, setSelectedTime]);
+
+    if (selectedShift === 'almuerzo' && availableLunchSlots.length === 0 && availableDinnerSlots.length > 0) {
+      setSelectedShift('cena');
+      setSelectedTime(availableDinnerSlots.includes('20:00') ? '20:00' : availableDinnerSlots[0]);
+      return;
+    }
+
+    if (currentShiftSlots.length > 0 && !currentShiftSlots.includes(selectedTime)) {
+      const preferred = selectedShift === 'almuerzo' ? '13:30' : '20:00';
+      setSelectedTime(currentShiftSlots.includes(preferred) ? preferred : currentShiftSlots[0]);
+    }
+  }, [
+    isMonday,
+    selectedShift,
+    selectedTime,
+    availableLunchSlots,
+    availableDinnerSlots,
+    currentShiftSlots,
+    setSelectedShift,
+    setSelectedTime,
+  ]);
+  
 
   // Algoritmo de Luhn bancario con soporte de tarjetas demo
   const isValidLuhn = (numStr: string): boolean => {
@@ -288,14 +338,18 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
       errs.date = 'Seleccione una fecha de reserva en el calendario';
     } else if (isMonday) {
       errs.date = 'El restaurante permanece cerrado los lunes por descanso de sala y cocina. Por favor elija de martes a domingo.';
+    } else if (noShiftsAvailableToday) {
+      errs.date = 'Los horarios de atención para hoy ya finalizaron. Por favor seleccione otro día disponible en el calendario.';
     }
 
     if (isSunday && selectedShift === 'cena') {
       errs.shift = 'Los domingos únicamente atendemos en turno Almuerzo (12:30 a 15:30 hrs). El turno Cena opera de martes a sábado.';
+    } else if (!isMonday && currentShiftSlots.length === 0) {
+      errs.shift = 'El turno seleccionado ya finalizó por hoy. Seleccione otro turno o fecha disponible.';
     }
 
-    if (!selectedTime) {
-      errs.time = 'Seleccione una hora válida';
+    if (!selectedTime || isTimeSlotPastForDate(selectedDate, selectedTime)) {
+      errs.time = 'Seleccione una hora vigente disponible para el día y turno elegido.';
     }
     if (selectedGuests < 1 || selectedGuests > 10) {
       errs.guests = 'Seleccione entre 1 y 10 comensales';
@@ -433,8 +487,6 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
     }, 1300);
   };
 
-  const todayStr = getLocalDateString(0);
-
   const stepsList = [
     { step: 1, label: 'Datos Personales' },
     { step: 2, label: 'Calendario y Turno' },
@@ -443,8 +495,8 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
     { step: 5, label: 'Garantía con Tarjeta' },
   ];
 
-  const filteredMenuItems = MENU_ITEMS.filter((item) => {
-    if (dishCategoryFilter === 'all') return true;
+  const filteredMenuItems = menuItems.filter((item) => {
+    if (item.status === 'inactivo') return false;
     return item.category === dishCategoryFilter;
   });
 
@@ -650,51 +702,94 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
+                  disabled={isLunchUnavailable}
                   onClick={() => {
+                    if (isLunchUnavailable) return;
                     setSelectedShift('almuerzo');
-                    setSelectedTime('13:30');
-                    setErrors((prev) => ({ ...prev, shift: '' }));
+                    setSelectedTime(
+                      availableLunchSlots.includes('13:30') ? '13:30' : (availableLunchSlots[0] || '13:30')
+                    );
+                    setErrors((prev) => ({ ...prev, shift: '', time: '', date: '' }));
                   }}
                   className={`p-4 rounded-xl border text-left transition-all ${
-                    selectedShift === 'almuerzo'
+                    isLunchUnavailable
+                      ? 'border-stone-800/60 bg-stone-900/30 text-stone-500 cursor-not-allowed opacity-50'
+                      : selectedShift === 'almuerzo'
                       ? 'border-amber-400 bg-amber-500/10 text-stone-100 ring-2 ring-amber-400/30'
                       : 'border-stone-800 bg-stone-950 text-stone-400 hover:border-stone-700'
                   }`}
+                  title={
+                    isMonday
+                      ? 'Cerrado los lunes por descanso'
+                      : availableLunchSlots.length === 0
+                      ? 'El turno Almuerzo de hoy ya finalizó'
+                      : undefined
+                  }
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold block text-stone-100">Almuerzo</span>
-                    <span className="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 rounded font-mono">
-                      Mar - Dom
+                    <span className={`text-sm font-bold block ${isLunchUnavailable ? 'text-stone-500' : 'text-stone-100'}`}>
+                      Almuerzo
                     </span>
+                    {isMonday ? (
+                      <span className="text-[10px] bg-rose-500/20 text-rose-400 border border-rose-500/30 px-1.5 py-0.5 rounded font-medium">
+                        Cerrado lunes
+                      </span>
+                    ) : availableLunchSlots.length === 0 ? (
+                      <span className="text-[10px] bg-rose-500/20 text-rose-400 border border-rose-500/30 px-1.5 py-0.5 rounded font-medium">
+                        Finalizado hoy
+                      </span>
+                    ) : (
+                      <span className="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 rounded font-mono">
+                        Mar - Dom
+                      </span>
+                    )}
                   </div>
                   <span className="text-xs text-stone-400 mt-0.5 block">12:30 a 15:30 hrs</span>
                 </button>
 
                 <button
                   type="button"
-                  disabled={isSunday}
+                  disabled={isDinnerUnavailable}
                   onClick={() => {
-                    if (isSunday) return;
+                    if (isDinnerUnavailable) return;
                     setSelectedShift('cena');
-                    setSelectedTime('20:00');
-                    setErrors((prev) => ({ ...prev, shift: '' }));
+                    setSelectedTime(
+                      availableDinnerSlots.includes('20:00') ? '20:00' : (availableDinnerSlots[0] || '20:00')
+                    );
+                    setErrors((prev) => ({ ...prev, shift: '', time: '', date: '' }));
                   }}
                   className={`p-4 rounded-xl border text-left transition-all ${
-                    isSunday
+                    isDinnerUnavailable
                       ? 'border-stone-800/60 bg-stone-900/30 text-stone-500 cursor-not-allowed opacity-50'
                       : selectedShift === 'cena'
                       ? 'border-amber-400 bg-amber-500/10 text-stone-100 ring-2 ring-amber-400/30'
                       : 'border-stone-800 bg-stone-950 text-stone-400 hover:border-stone-700'
                   }`}
-                  title={isSunday ? 'El servicio de Cena está cerrado los domingos (solo almuerzos)' : undefined}
+                  title={
+                    isMonday
+                      ? 'Cerrado los lunes por descanso'
+                      : isSunday
+                      ? 'El servicio de Cena está cerrado los domingos (solo almuerzos)'
+                      : availableDinnerSlots.length === 0
+                      ? 'El turno Cena de hoy ya finalizó'
+                      : undefined
+                  }
                 >
                   <div className="flex items-center justify-between">
-                    <span className={`text-sm font-bold block ${isSunday ? 'text-stone-500' : 'text-stone-100'}`}>
+                    <span className={`text-sm font-bold block ${isDinnerUnavailable ? 'text-stone-500' : 'text-stone-100'}`}>
                       Cena Gourmet
                     </span>
-                    {isSunday ? (
+                    {isMonday ? (
+                      <span className="text-[10px] bg-rose-500/20 text-rose-400 border border-rose-500/30 px-1.5 py-0.5 rounded font-medium">
+                        Cerrado lunes
+                      </span>
+                    ) : isSunday ? (
                       <span className="text-[10px] bg-rose-500/20 text-rose-400 border border-rose-500/30 px-1.5 py-0.5 rounded font-medium">
                         Cerrado domingos
+                      </span>
+                    ) : availableDinnerSlots.length === 0 ? (
+                      <span className="text-[10px] bg-rose-500/20 text-rose-400 border border-rose-500/30 px-1.5 py-0.5 rounded font-medium">
+                        Finalizado hoy
                       </span>
                     ) : (
                       <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/20 px-1.5 py-0.5 rounded font-mono">
@@ -713,8 +808,19 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                 </p>
               )}
 
+              {/* Today finished warning banner */}
+              {noShiftsAvailableToday && (
+                <div className="mt-2.5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2.5 text-xs text-rose-200 animate-in fade-in duration-200">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold block text-rose-300">Horarios de hoy finalizados</span>
+                    Todos los turnos disponibles para hoy ya cerraron según la hora actual. Por favor elija otra fecha disponible en el calendario (ej. martes a domingo).
+                  </div>
+                </div>
+              )}
+
               {/* Sunday lunch-only advisory banner */}
-              {isSunday && (
+              {isSunday && !noShiftsAvailableToday && (
                 <div className="mt-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-200/90 animate-in fade-in duration-200">
                   <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <div>
@@ -742,21 +848,42 @@ export const ReservationForm: React.FC<ReservationFormProps> = ({
                 3. Horario Exacto de Llegada:
               </label>
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                {TIME_SLOTS[selectedShift].map((time) => (
-                  <button
-                    key={time}
-                    type="button"
-                    onClick={() => setSelectedTime(time)}
-                    className={`py-2.5 px-3 text-xs rounded-xl font-medium transition-all ${
-                      selectedTime === time
-                        ? 'bg-amber-400 text-stone-950 font-bold shadow-sm'
-                        : 'bg-stone-950 border border-stone-800 text-stone-300 hover:border-stone-700'
-                    }`}
-                  >
-                    {time} hrs
-                  </button>
-                ))}
+                {TIME_SLOTS[selectedShift].map((time) => {
+                  const isSlotDisabled =
+                    isMonday ||
+                    (isSunday && selectedShift === 'cena') ||
+                    isTimeSlotPastForDate(selectedDate, time);
+
+                  return (
+                    <button
+                      key={time}
+                      type="button"
+                      disabled={isSlotDisabled}
+                      onClick={() => {
+                        if (isSlotDisabled) return;
+                        setSelectedTime(time);
+                        setErrors((prev) => ({ ...prev, time: '' }));
+                      }}
+                      title={isSlotDisabled ? 'Horario no disponible o ya finalizado' : undefined}
+                      className={`py-2.5 px-3 text-xs rounded-xl font-medium transition-all ${
+                        isSlotDisabled
+                          ? 'bg-stone-900/30 border border-stone-800/40 text-stone-600 line-through opacity-40 cursor-not-allowed'
+                          : selectedTime === time
+                          ? 'bg-amber-400 text-stone-950 font-bold shadow-sm'
+                          : 'bg-stone-950 border border-stone-800 text-stone-300 hover:border-stone-700'
+                      }`}
+                    >
+                      {time} hrs
+                    </button>
+                  );
+                })}
               </div>
+              {errors.time && (
+                <p className="text-[11px] text-rose-400 mt-1.5 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  {errors.time}
+                </p>
+              )}
             </div>
 
             {/* Guest Count */}

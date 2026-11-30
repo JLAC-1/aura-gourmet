@@ -1,23 +1,92 @@
 /* eslint-disable react-refresh/only-export-components */
 import React, { createContext, useContext, useReducer, useState, useEffect, useMemo, useCallback } from 'react';
-import { RestaurantTable, ReservationData, SelectedDishItem, PaymentData } from '../types';
-import { INITIAL_TABLES, INITIAL_RESERVATIONS } from '../data/mockData';
+import { RestaurantTable, ReservationData, SelectedDishItem, PaymentData, MenuItem } from '../types';
+import { INITIAL_TABLES, INITIAL_RESERVATIONS, MENU_ITEMS, TIME_SLOTS } from '../data/mockData';
 import {
   calculateTableStatusesForSlot,
   checkReservationConflict,
   generateReservationCode,
 } from '../services/reservationService';
-import { formatLocalDate } from '../utils/dateUtils';
+import {
+  isApiConfigured,
+  apiFetchDishes,
+  apiCreateDish,
+  apiUpdateDish,
+  apiDeleteDish,
+  apiFetchReservations,
+  apiCreateReservation,
+  apiUpdateReservation,
+} from '../services/apiService';
+import { getNextAvailableBookingSlot } from '../utils/dateUtils';
 
-// 1. Definición de Acciones para el Reducer (Patrón Unidireccional)
+// 1. Definición de Acciones para los Reducers (Patrón Unidireccional)
 export type ReservationAction =
+  | { type: 'SET_RESERVATIONS'; payload: ReservationData[] }
   | { type: 'ADD_RESERVATION'; payload: ReservationData }
   | { type: 'UPDATE_STATUS'; payload: { reservationId: string; status: ReservationData['status'] } }
   | { type: 'CANCEL_RESERVATION'; payload: { reservationId: string } }
   | { type: 'REASSIGN_TABLE'; payload: { reservationId: string; table: RestaurantTable; reason?: string } }
   | { type: 'RESET_ALL'; payload: ReservationData[] };
 
+export type MenuAction =
+  | { type: 'SET_MENU'; payload: MenuItem[] }
+  | { type: 'ADD_DISH'; payload: MenuItem }
+  | { type: 'UPDATE_DISH'; payload: MenuItem }
+  | { type: 'TOGGLE_DISH_STATUS'; payload: { dishId: string } }
+  | { type: 'DELETE_DISH'; payload: { dishId: string } }
+  | { type: 'RESET_MENU'; payload: MenuItem[] };
+
 const STORAGE_KEY = 'aura_gourmet_reservations';
+const MENU_STORAGE_KEY = 'aura_gourmet_menu_items';
+
+function getDefaultMenuItems(): MenuItem[] {
+  return MENU_ITEMS.map((item) => ({
+    ...item,
+    status: item.status ?? 'activo',
+  }));
+}
+
+function initMenuItems(): MenuItem[] {
+  try {
+    const saved = localStorage.getItem(MENU_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // Fallback automático a carta inicial
+  }
+  return getDefaultMenuItems();
+}
+
+export function menuReducer(state: MenuItem[], action: MenuAction): MenuItem[] {
+  switch (action.type) {
+    case 'SET_MENU':
+      return action.payload;
+
+    case 'ADD_DISH':
+      return [action.payload, ...state];
+
+    case 'UPDATE_DISH':
+      return state.map((dish) => (dish.id === action.payload.id ? action.payload : dish));
+
+    case 'TOGGLE_DISH_STATUS':
+      return state.map((dish) =>
+        dish.id === action.payload.dishId
+          ? { ...dish, status: dish.status === 'inactivo' ? 'activo' : 'inactivo' }
+          : dish
+      );
+
+    case 'DELETE_DISH':
+      return state.filter((dish) => dish.id !== action.payload.dishId);
+
+    case 'RESET_MENU':
+      return action.payload;
+
+    default:
+      return state;
+  }
+}
 
 // Función inicializadora para cargar reservas guardadas o usar las iniciales
 function initReservations(): ReservationData[] {
@@ -39,6 +108,9 @@ export function reservationReducer(
   action: ReservationAction
 ): ReservationData[] {
   switch (action.type) {
+    case 'SET_RESERVATIONS':
+      return action.payload;
+
     case 'ADD_RESERVATION':
       return [action.payload, ...state];
 
@@ -105,6 +177,7 @@ export interface ReservationStats {
 export interface ReservationContextType {
   reservations: ReservationData[];
   tables: RestaurantTable[];
+  menuItems: MenuItem[];
   stats: ReservationStats;
   selectedDate: string;
   setSelectedDate: React.Dispatch<React.SetStateAction<string>>;
@@ -134,6 +207,10 @@ export interface ReservationContextType {
     newTableId: string,
     reason?: string
   ) => boolean;
+  addDish: (dish: Omit<MenuItem, 'id'>) => MenuItem;
+  updateDish: (dish: MenuItem) => void;
+  toggleDishStatus: (dishId: string) => 'activo' | 'inactivo';
+  deleteDish: (dishId: string) => void;
   resetToInitialData: () => void;
   notification: { message: string; type: 'success' | 'error' | 'info' } | null;
   showNotification: (message: string, type?: 'success' | 'error' | 'info') => () => void;
@@ -145,8 +222,9 @@ export const ReservationContext = createContext<ReservationContextType | undefin
 // 4. Provider Global que envuelve la aplicación
 export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [reservations, dispatch] = useReducer(reservationReducer, undefined, initReservations);
+  const [menuItems, menuDispatch] = useReducer(menuReducer, undefined, initMenuItems);
 
-  // Sincronizar con localStorage ante cualquier cambio en el reducer
+  // Sincronizar reservas con localStorage
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(reservations));
@@ -155,29 +233,50 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, [reservations]);
 
+  // Sincronizar carta de platos con localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(MENU_STORAGE_KEY, JSON.stringify(menuItems));
+    } catch {
+      // Ignorar errores de almacenamiento
+    }
+  }, [menuItems]);
+
+  // Hidratar desde API propia (PHP/MySQL o Node.js) si está configurada y activa
+  useEffect(() => {
+    if (!isApiConfigured()) return;
+    let cancelled = false;
+
+    const hydrateFromApi = async () => {
+      const [remoteDishes, remoteReservations] = await Promise.all([
+        apiFetchDishes(),
+        apiFetchReservations(),
+      ]);
+
+      if (cancelled) return;
+
+      if (remoteDishes && remoteDishes.length > 0) {
+        menuDispatch({ type: 'SET_MENU', payload: remoteDishes });
+      }
+      if (remoteReservations && remoteReservations.length > 0) {
+        dispatch({ type: 'SET_RESERVATIONS', payload: remoteReservations });
+      }
+    };
+
+    void hydrateFromApi();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const [baseTables] = useState<RestaurantTable[]>(INITIAL_TABLES);
 
-  // Fecha inicial inteligente (si hoy es lunes, salta a martes)
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    const d = new Date();
-    if (d.getDay() === 1) {
-      d.setDate(d.getDate() + 1);
-    }
-    return formatLocalDate(d);
-  });
+  const initialBookingSlot = useMemo(() => getNextAvailableBookingSlot(TIME_SLOTS), []);
 
-  // Turno inicial inteligente (si hoy es domingo, selecciona almuerzo)
-  const [selectedShift, setSelectedShift] = useState<'almuerzo' | 'cena'>(() => {
-    const d = new Date();
-    if (d.getDay() === 0) return 'almuerzo';
-    return 'cena';
-  });
-
-  const [selectedTime, setSelectedTime] = useState<string>(() => {
-    const d = new Date();
-    if (d.getDay() === 0) return '13:30';
-    return '20:00';
-  });
+  // Fecha, turno y hora inicial inteligente (evita arrancar en lunes cerrado o turnos ya vencidos hoy)
+  const [selectedDate, setSelectedDate] = useState<string>(initialBookingSlot.date);
+  const [selectedShift, setSelectedShift] = useState<'almuerzo' | 'cena'>(initialBookingSlot.shift);
+  const [selectedTime, setSelectedTime] = useState<string>(initialBookingSlot.time);
 
   const [selectedGuests, setSelectedGuests] = useState<number>(2);
   const [selectedZone, setSelectedZone] = useState<string>('all');
@@ -318,6 +417,7 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
       };
 
       dispatch({ type: 'ADD_RESERVATION', payload: newReservation });
+      void apiCreateReservation(newReservation);
       showNotification(
         `¡Reserva ${newReservation.code} confirmada con éxito! Mesa ${newReservation.tableNumber} asignada.`,
         'success'
@@ -330,6 +430,7 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const updateReservationStatus = useCallback(
     (reservationId: string, newStatus: 'confirmada' | 'en_mesa' | 'completada' | 'cancelada') => {
       dispatch({ type: 'UPDATE_STATUS', payload: { reservationId, status: newStatus } });
+      void apiUpdateReservation(reservationId, { status: newStatus });
       showNotification(`Estado de reserva actualizado a "${newStatus.replace('_', ' ')}".`, 'info');
     },
     [showNotification]
@@ -338,6 +439,7 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const cancelReservation = useCallback(
     (reservationId: string) => {
       dispatch({ type: 'CANCEL_RESERVATION', payload: { reservationId } });
+      void apiUpdateReservation(reservationId, { status: 'cancelada' });
       showNotification('La reserva ha sido cancelada y la mesa ha quedado liberada.', 'info');
     },
     [showNotification]
@@ -355,6 +457,12 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
         type: 'REASSIGN_TABLE',
         payload: { reservationId, table: targetTable, reason },
       });
+      void apiUpdateReservation(reservationId, {
+        tableId: targetTable.id,
+        tableNumber: targetTable.number,
+        tableZone: targetTable.zoneName,
+        tableCapacity: targetTable.capacity,
+      });
       showNotification(
         `Reserva reasignada exitosamente a la Mesa #${targetTable.number}.`,
         'success'
@@ -364,13 +472,70 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [computedTables, showNotification]
   );
 
+  const addDish = useCallback(
+    (dishInput: Omit<MenuItem, 'id'>): MenuItem => {
+      const newDish: MenuItem = {
+        ...dishInput,
+        id: `m-custom-${Date.now()}`,
+        status: dishInput.status ?? 'activo',
+        prepTime: dishInput.prepTime || '20 min',
+      };
+      menuDispatch({ type: 'ADD_DISH', payload: newDish });
+      void apiCreateDish(newDish);
+      showNotification(`Plato "${newDish.name}" agregado a la Carta.`, 'success');
+      return newDish;
+    },
+    [showNotification]
+  );
+
+  const updateDish = useCallback(
+    (dish: MenuItem) => {
+      menuDispatch({ type: 'UPDATE_DISH', payload: dish });
+      void apiUpdateDish(dish);
+      showNotification(`Plato "${dish.name}" actualizado en la Carta.`, 'success');
+    },
+    [showNotification]
+  );
+
+  const toggleDishStatus = useCallback(
+    (dishId: string): 'activo' | 'inactivo' => {
+      const existing = menuItems.find((d) => d.id === dishId);
+      const nextStatus: 'activo' | 'inactivo' =
+        existing?.status === 'inactivo' ? 'activo' : 'inactivo';
+      menuDispatch({ type: 'TOGGLE_DISH_STATUS', payload: { dishId } });
+      if (existing) {
+        void apiUpdateDish({ ...existing, status: nextStatus });
+      }
+      showNotification(
+        nextStatus === 'activo'
+          ? `Plato "${existing?.name || ''}" habilitado en la Carta.`
+          : `Plato "${existing?.name || ''}" retirado temporalmente de la Carta.`,
+        'info'
+      );
+      return nextStatus;
+    },
+    [menuItems, showNotification]
+  );
+
+  const deleteDish = useCallback(
+    (dishId: string) => {
+      const existing = menuItems.find((d) => d.id === dishId);
+      menuDispatch({ type: 'DELETE_DISH', payload: { dishId } });
+      void apiDeleteDish(dishId);
+      showNotification(`Plato "${existing?.name || ''}" eliminado de la Carta.`, 'info');
+    },
+    [menuItems, showNotification]
+  );
+
   const resetToInitialData = useCallback(() => {
     try {
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(MENU_STORAGE_KEY);
     } catch {
       // Ignorar
     }
     dispatch({ type: 'RESET_ALL', payload: INITIAL_RESERVATIONS });
+    menuDispatch({ type: 'RESET_MENU', payload: getDefaultMenuItems() });
     setSelectedTableId(null);
     showNotification('Datos de demostración restablecidos a los valores iniciales.', 'info');
   }, [showNotification]);
@@ -379,6 +544,7 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
     () => ({
       reservations,
       tables: computedTables,
+      menuItems,
       stats,
       selectedDate,
       setSelectedDate,
@@ -397,6 +563,10 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
       updateReservationStatus,
       cancelReservation,
       reassignReservationTable,
+      addDish,
+      updateDish,
+      toggleDishStatus,
+      deleteDish,
       resetToInitialData,
       notification,
       showNotification,
@@ -404,6 +574,7 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
     [
       reservations,
       computedTables,
+      menuItems,
       stats,
       selectedDate,
       selectedShift,
@@ -416,6 +587,10 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
       updateReservationStatus,
       cancelReservation,
       reassignReservationTable,
+      addDish,
+      updateDish,
+      toggleDishStatus,
+      deleteDish,
       resetToInitialData,
       notification,
       showNotification,

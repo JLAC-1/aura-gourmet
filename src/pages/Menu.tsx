@@ -5,11 +5,16 @@ import { MenuItem } from '../types';
 import { Search, CalendarDays } from 'lucide-react';
 
 interface MenuProps {
+  menuItems?: MenuItem[];
   onSelectDishForReservation: (dish: MenuItem) => void;
   onGoToReservations: () => void;
 }
 
-export const Menu: React.FC<MenuProps> = ({ onSelectDishForReservation, onGoToReservations }) => {
+export const Menu: React.FC<MenuProps> = ({
+  menuItems = MENU_ITEMS,
+  onSelectDishForReservation,
+  onGoToReservations,
+}) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -17,11 +22,13 @@ export const Menu: React.FC<MenuProps> = ({ onSelectDishForReservation, onGoToRe
     { id: 'all', label: 'Toda la Carta' },
     { id: 'entradas', label: 'Entradas' },
     { id: 'principales', label: 'Platos Principales' },
-    { id: 'bebidas', label: 'Bebidas' },
-    { id: 'postres', label: 'Postres' },
+    { id: 'bebidas', label: 'Bebidas & Coctelería' },
+    { id: 'postres', label: 'Postres de Autor' },
   ];
 
-  const filteredItems = MENU_ITEMS.filter((item) => {
+  const activeItems = menuItems.filter((item) => item.status !== 'inactivo');
+
+  const filteredItems = activeItems.filter((item) => {
     const matchesCategory = selectedCategory === 'all' || item.category === selectedCategory;
     const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           item.description.toLowerCase().includes(searchQuery.toLowerCase());

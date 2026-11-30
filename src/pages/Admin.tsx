@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ReservationData, RestaurantTable, MenuItem } from '../types';
 import { CreateReservationInput } from '../context/ReservationContext';
 import { getLocalDateString } from '../utils/dateUtils';
+import { confirmAlert, successAlert, toastAlert } from '../utils/alerts';
 import { Panelbarra } from '../components/admin/Panelbarra';
 import { Panelmenu, AdminSection } from '../components/admin/Panelmenu';
 import {
@@ -39,6 +40,7 @@ import {
 interface AdminProps {
   reservations: ReservationData[];
   tables: RestaurantTable[];
+  menuItems?: MenuItem[];
   stats: {
     totalTables: number;
     disponibles: number;
@@ -51,6 +53,10 @@ interface AdminProps {
   onCancelReservation: (id: string) => void;
   onReassignTable?: (reservationId: string, newTableId: string, reason?: string) => boolean;
   onCreateReservation?: (data: CreateReservationInput) => { success: boolean; reservation?: ReservationData; error?: string };
+  onAddDish?: (dish: Omit<MenuItem, 'id'>) => MenuItem;
+  onUpdateDish?: (dish: MenuItem) => void;
+  onToggleDishStatus?: (dishId: string) => 'activo' | 'inactivo';
+  onDeleteDish?: (dishId: string) => void;
   onResetData: () => void;
   onSelectReservationForView: (reservation: ReservationData) => void;
   onLogout: () => void;
@@ -60,10 +66,15 @@ interface AdminProps {
 export const Admin: React.FC<AdminProps> = ({
   reservations,
   tables,
+  menuItems = MENU_ITEMS,
   onUpdateStatus,
   onCancelReservation,
   onReassignTable,
   onCreateReservation,
+  onAddDish,
+  onUpdateDish,
+  onToggleDishStatus,
+  onDeleteDish,
   onResetData,
   onSelectReservationForView,
   onLogout,
@@ -77,6 +88,9 @@ export const Admin: React.FC<AdminProps> = ({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectedDate, setInspectedDate] = useState<string>(() => getLocalDateString(0));
   const [inspectedShift, setInspectedShift] = useState<'almuerzo' | 'cena'>('cena');
+  const [kpiShiftFilter, setKpiShiftFilter] = useState<'todos' | 'almuerzo' | 'cena'>('todos');
+  const [activeKpiTableFilter, setActiveKpiTableFilter] = useState<'todas' | 'disponibles' | 'reservadas' | 'en_mesa' | null>(null);
+  
 
   // Helper de cálculo de días relativos desde la fecha actual (seguro ante zonas horarias)
   const getDaysDiff = (dateStr: string) => {
@@ -116,12 +130,7 @@ export const Admin: React.FC<AdminProps> = ({
   const guestsMes = resMes.reduce((a, b) => a + b.guests, 0);
 
   // Catálogo de Platos
-  const [dishesList, setDishesList] = useState<MenuItem[]>(() =>
-    MENU_ITEMS.map((item, idx) => ({
-      ...item,
-      status: idx === 5 ? 'inactivo' : 'activo',
-    }))
-  );
+  
   const [dishCategoryFilter, setDishCategoryFilter] = useState<string>('todas');
   const [dishModalOpen, setDishModalOpen] = useState(false);
   const [editingDish, setEditingDish] = useState<MenuItem | null>(null);
@@ -172,15 +181,48 @@ export const Admin: React.FC<AdminProps> = ({
   const activasCount = reservations.filter((r) => r.status === 'confirmada' || r.status === 'en_mesa').length;
   const canceladasCount = reservations.filter((r) => r.status === 'cancelada').length;
 
-  // Sincronización DINÁMICA en vivo de estados de sala para el Dashboard
-  const enSalaReservations = reservations.filter((r) => r.status === 'en_mesa');
-  const confirmadasReservations = reservations.filter((r) => r.status === 'confirmada');
+  // Sincronización DINÁMICA en vivo de las 13 mesas para la fecha y turno inspeccionados (siempre suman 13)
+  const kpiDateReservations = reservations.filter(
+    (r) =>
+      r.date === inspectedDate &&
+      r.status !== 'cancelada' &&
+      r.status !== 'completada' &&
+      (kpiShiftFilter === 'todos' || r.shift === kpiShiftFilter)
+  );
+  const enSalaReservations = kpiDateReservations.filter((r) => r.status === 'en_mesa');
   const occupiedTableIds = new Set(enSalaReservations.map((r) => r.tableId));
+  const confirmadasReservations = kpiDateReservations.filter(
+    (r) => r.status === 'confirmada' && !occupiedTableIds.has(r.tableId)
+  );
   const reservedTableIds = new Set(confirmadasReservations.map((r) => r.tableId));
 
-  const dynamicEnSalaCount = enSalaReservations.length;
-  const dynamicReservadasCount = confirmadasReservations.length;
-  const dynamicDisponiblesCount = Math.max(0, tables.length - occupiedTableIds.size - reservedTableIds.size);
+  const dynamicEnSalaCount = occupiedTableIds.size;
+  const dynamicReservadasCount = reservedTableIds.size;
+  const dynamicDisponiblesCount = Math.max(
+    0,
+    tables.length - dynamicEnSalaCount - dynamicReservadasCount
+  );
+
+  const kpiTableCardsData = tables.map((tbl) => {
+    const activeRes =
+      enSalaReservations.find((r) => r.tableId === tbl.id) ||
+      confirmadasReservations.find((r) => r.tableId === tbl.id) ||
+      null;
+    const statusKey: 'en_mesa' | 'reservada' | 'disponible' = activeRes
+      ? activeRes.status === 'en_mesa'
+        ? 'en_mesa'
+        : 'reservada'
+      : 'disponible';
+    return { table: tbl, activeRes, statusKey };
+  });
+
+  const filteredKpiTableCards = kpiTableCardsData.filter((item) => {
+    if (!activeKpiTableFilter || activeKpiTableFilter === 'todas') return true;
+    if (activeKpiTableFilter === 'disponibles') return item.statusKey === 'disponible';
+    if (activeKpiTableFilter === 'reservadas') return item.statusKey === 'reservada';
+    if (activeKpiTableFilter === 'en_mesa') return item.statusKey === 'en_mesa';
+    return true;
+  });
 
   // Filtered reservations
   const filteredReservations = reservations.filter((res) => {
@@ -254,62 +296,110 @@ export const Admin: React.FC<AdminProps> = ({
     setDishModalOpen(true);
   };
 
-  const handleSaveDish = (e: React.SyntheticEvent) => {
+  const handleSaveDish = (e: React.FormEvent) => {
     e.preventDefault();
     if (!dishFormName.trim()) return;
 
     if (editingDish) {
-      // Editar plato existente
-      setDishesList((prev) =>
-        prev.map((d) =>
-          d.id === editingDish.id
-            ? {
-                ...d,
-                name: dishFormName,
-                category: dishFormCategory,
-                price: Number(dishFormPrice),
-                description: dishFormDescription,
-                image: dishFormImage || d.image,
-                status: dishFormStatus,
-              }
-            : d
-        )
-      );
-    } else {
-      // Crear nuevo plato
-      const newDish: MenuItem = {
-        id: `m-custom-${Date.now()}`,
-        name: dishFormName,
+      const updatedDish: MenuItem = {
+        ...editingDish,
+        name: dishFormName.trim(),
         category: dishFormCategory,
         price: Number(dishFormPrice),
-        description: dishFormDescription,
-        image: dishFormImage || 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80',
+        description: dishFormDescription.trim(),
+        image: dishFormImage.trim() || editingDish.image,
+        status: dishFormStatus,
+      };
+      onUpdateDish?.(updatedDish);
+      setDishModalOpen(false);
+      void successAlert(
+        'Plato actualizado',
+        `"${updatedDish.name}" se actualizó en la Carta del restaurante.`
+      );
+    } else {
+      const newDishInput: Omit<MenuItem, 'id'> = {
+        name: dishFormName.trim(),
+        category: dishFormCategory,
+        price: Number(dishFormPrice),
+        description: dishFormDescription.trim(),
+        image:
+          dishFormImage.trim() ||
+          'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80',
         status: dishFormStatus,
         prepTime: '20 min',
       };
-      setDishesList((prev) => [newDish, ...prev]);
-    }
-    setDishModalOpen(false);
-  };
-
-  const handleDeleteDish = (dishId: string) => {
-    if (confirm('¿Está seguro de eliminar este plato del menú?')) {
-      setDishesList((prev) => prev.filter((d) => d.id !== dishId));
+      onAddDish?.(newDishInput);
+      setDishModalOpen(false);
+      void successAlert(
+        'Plato agregado a la Carta',
+        `"${newDishInput.name}" ya está disponible para los comensales.`
+      );
     }
   };
 
-  const handleToggleDishStatus = (dishId: string) => {
-    setDishesList((prev) =>
-      prev.map((d) =>
-        d.id === dishId ? { ...d, status: d.status === 'activo' ? 'inactivo' : 'activo' } : d
-      )
+  const handleDeleteDish = async (dish: MenuItem) => {
+    const confirmed = await confirmAlert({
+      title: '¿Eliminar plato de la Carta?',
+      text: `Se eliminará "${dish.name}" de la carta pública y de la pre-orden en reservas.`,
+      confirmText: 'Sí, eliminar plato',
+      cancelText: 'Mantener',
+      icon: 'warning',
+    });
+
+    if (confirmed) {
+      onDeleteDish?.(dish.id);
+      await successAlert('Plato eliminado', `"${dish.name}" fue eliminado correctamente.`);
+    }
+  };
+
+  const handleToggleDishStatus = (dish: MenuItem) => {
+    const nextStatus =
+      onToggleDishStatus?.(dish.id) ?? (dish.status === 'inactivo' ? 'activo' : 'inactivo');
+    void toastAlert(
+      nextStatus === 'activo'
+        ? `"${dish.name}" activado en la Carta`
+        : `"${dish.name}" retirado temporalmente de la Carta`,
+      nextStatus === 'activo' ? 'success' : 'info'
     );
   };
 
+  const handleCancelReservationWithAlert = async (res: ReservationData) => {
+    const confirmed = await confirmAlert({
+      title: `¿Cancelar reserva ${res.code}?`,
+      text: `Se cancelará la reserva de ${res.customerName} (Mesa #${res.tableNumber}) y la mesa quedará libre.`,
+      confirmText: 'Sí, cancelar reserva',
+      cancelText: 'Volver',
+      icon: 'warning',
+    });
+
+    if (confirmed) {
+      onCancelReservation(res.id);
+      showActionFeedback(`Reserva ${res.code} cancelada y mesa liberada.`);
+      await toastAlert(`Reserva ${res.code} cancelada`, 'info');
+    }
+  };
+
+  const handleResetDemoWithAlert = async () => {
+    const confirmed = await confirmAlert({
+      title: '¿Restablecer datos de demostración?',
+      text: 'Se restaurarán las reservas y la carta de platos a sus valores iniciales.',
+      confirmText: 'Sí, restablecer',
+      cancelText: 'Cancelar',
+      icon: 'question',
+    });
+
+    if (confirmed) {
+      onResetData();
+      await successAlert('Datos restablecidos', 'La carta y reservas volvieron al estado inicial.');
+    }
+  };
+
   // Filtrado de platos
-  const filteredDishes = dishesList.filter((d) => {
+  const filteredDishes = menuItems.filter((d) => {
     const matchesCat = dishCategoryFilter === 'todas' || d.category === dishCategoryFilter;
-    const matchesQuery = d.name.toLowerCase().includes(searchTerm.toLowerCase()) || d.description.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesQuery =
+      d.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      d.description.toLowerCase().includes(searchTerm.toLowerCase());
     return matchesCat && matchesQuery;
   });
 
@@ -351,7 +441,7 @@ export const Admin: React.FC<AdminProps> = ({
                     </p>
                   </div>
                   <button
-                    onClick={onResetData}
+                    onClick={() => void handleResetDemoWithAlert()}
                     className="px-3 py-1.5 rounded-xl bg-stone-800 text-stone-300 text-xs flex items-center gap-1.5 w-fit hover:bg-stone-700 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" /> Restablecer Demo
@@ -370,33 +460,341 @@ export const Admin: React.FC<AdminProps> = ({
                   </div>
                 )}
 
-                {/* KPI Strip Sincronizado en Tiempo Real */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-                  <div className="p-4 rounded-xl bg-stone-950 border border-stone-800">
-                    <span className="text-[11px] text-stone-500 uppercase font-bold">Total Mesas</span>
-                    <span className="text-2xl font-bold font-mono text-stone-100 block mt-1">{tables.length}</span>
-                    <span className="text-[10px] text-stone-400">Capacidad 52 personas</span>
+                {/* KPI Strip Sincronizado en Tiempo Real con la Fecha Seleccionada (Siempre suma 13 mesas) */}
+                <div className="space-y-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 p-3 rounded-xl bg-stone-950/90 border border-stone-800 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span className="font-bold text-stone-200">Estado de Sala ({tables.length} mesas) para:</span>
+                      <input
+                        type="date"
+                        value={inspectedDate}
+                        onChange={(e) => {
+                          if (e.target.value) setInspectedDate(e.target.value);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-stone-900 border border-stone-700 text-stone-100 font-mono text-xs focus:outline-none focus:border-amber-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setInspectedDate(getLocalDateString(0))}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors ${
+                          inspectedDate === getLocalDateString(0)
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                            : 'bg-stone-900 text-stone-400 hover:text-white border-stone-800'
+                        }`}
+                      >
+                        Hoy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInspectedDate(getLocalDateString(1))}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors ${
+                          inspectedDate === getLocalDateString(1)
+                            ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                            : 'bg-stone-900 text-stone-400 hover:text-white border-stone-800'
+                        }`}
+                      >
+                        Mañana
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInspectedDate(getLocalDateString(2))}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors ${
+                          inspectedDate === getLocalDateString(2)
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                            : 'bg-stone-900 text-stone-400 hover:text-white border-stone-800'
+                        }`}
+                      >
+                        En 2 días
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-stone-400 mr-1">Turno:</span>
+                      {(['todos', 'almuerzo', 'cena'] as const).map((sh) => (
+                        <button
+                          key={sh}
+                          type="button"
+                          onClick={() => setKpiShiftFilter(sh)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize cursor-pointer transition-colors ${
+                            kpiShiftFilter === sh
+                              ? 'bg-amber-400 text-stone-950 font-bold'
+                              : 'bg-stone-900 text-stone-400 hover:text-white border border-stone-800'
+                          }`}
+                        >
+                          {sh === 'todos' ? 'Todo el día' : sh}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="p-4 rounded-xl bg-stone-950 border border-emerald-500/30 bg-gradient-to-br from-stone-950 to-emerald-950/10">
-                    <span className="text-[11px] text-emerald-400 uppercase font-bold">Disponibles</span>
-                    <span className="text-2xl font-bold font-mono text-emerald-400 block mt-1">{dynamicDisponiblesCount}</span>
-                    <span className="text-[10px] text-stone-400">Libres en sala</span>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveKpiTableFilter(activeKpiTableFilter === 'todas' ? null : 'todas')
+                      }
+                      className={`p-4 rounded-xl bg-stone-950 border text-left transition-all cursor-pointer group ${
+                        activeKpiTableFilter === 'todas'
+                          ? 'border-amber-400 ring-2 ring-amber-400/30 shadow-lg'
+                          : 'border-stone-800 hover:border-stone-600'
+                      }`}
+                    >
+                      <span className="text-[11px] text-stone-400 uppercase font-bold block">Total Mesas</span>
+                      <span className="text-2xl font-bold font-mono text-stone-100 block mt-1">{tables.length}</span>
+                      <div className="flex items-center justify-between mt-1">
+                        <span className="text-[10px] text-stone-400">Capacidad 52 personas</span>
+                        <span className="text-[10px] text-amber-400 font-semibold group-hover:underline">
+                          {activeKpiTableFilter === 'todas' ? '✓ Viendo' : 'Ver todas →'}
+                        </span>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveKpiTableFilter(activeKpiTableFilter === 'disponibles' ? null : 'disponibles')
+                      }
+                      className={`p-4 rounded-xl bg-stone-950 border text-left transition-all cursor-pointer group bg-gradient-to-br from-stone-950 to-emerald-950/15 ${
+                        activeKpiTableFilter === 'disponibles'
+                          ? 'border-emerald-400 ring-2 ring-emerald-400/40 shadow-lg'
+                          : 'border-emerald-500/30 hover:border-emerald-400'
+                      }`}
+                    >
+                      <span className="text-[11px] text-emerald-400 uppercase font-bold block">Disponibles</span>
+                      <span className="text-2xl font-bold font-mono text-emerald-400 block mt-1">{dynamicDisponiblesCount}</span>
+                      <div className="flex items-center justify-between mt-1">
+                        <span className="text-[10px] text-stone-400">Libres ({inspectedDate.slice(5)})</span>
+                        <span className="text-[10px] text-emerald-400 font-semibold group-hover:underline">
+                          {activeKpiTableFilter === 'disponibles' ? '✓ Viendo' : 'Ver libres →'}
+                        </span>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveKpiTableFilter(activeKpiTableFilter === 'reservadas' ? null : 'reservadas')
+                      }
+                      className={`p-4 rounded-xl bg-stone-950 border text-left transition-all cursor-pointer group bg-gradient-to-br from-stone-950 to-amber-950/15 ${
+                        activeKpiTableFilter === 'reservadas'
+                          ? 'border-amber-400 ring-2 ring-amber-400/40 shadow-lg'
+                          : 'border-amber-500/30 hover:border-amber-400'
+                      }`}
+                    >
+                      <span className="text-[11px] text-amber-400 uppercase font-bold block">Reservadas</span>
+                      <span className="text-2xl font-bold font-mono text-amber-400 block mt-1">{dynamicReservadasCount}</span>
+                      <div className="flex items-center justify-between mt-1">
+                        <span className="text-[10px] text-stone-400">Confirmadas ({inspectedDate.slice(5)})</span>
+                        <span className="text-[10px] text-amber-400 font-semibold group-hover:underline">
+                          {activeKpiTableFilter === 'reservadas' ? '✓ Viendo' : 'Ver mesas →'}
+                        </span>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveKpiTableFilter(activeKpiTableFilter === 'en_mesa' ? null : 'en_mesa')
+                      }
+                      className={`p-4 rounded-xl bg-stone-950 border text-left transition-all cursor-pointer group bg-gradient-to-br from-stone-950 to-sky-950/15 ${
+                        activeKpiTableFilter === 'en_mesa'
+                          ? 'border-sky-400 ring-2 ring-sky-400/40 shadow-lg'
+                          : 'border-sky-500/30 hover:border-sky-400'
+                      }`}
+                    >
+                      <span className="text-[11px] text-sky-400 uppercase font-bold block">En Sala Ahora</span>
+                      <span className="text-2xl font-bold font-mono text-sky-400 block mt-1">{dynamicEnSalaCount}</span>
+                      <div className="flex items-center justify-between mt-1">
+                        <span className="text-[10px] text-sky-300/80">Comensales ({inspectedDate.slice(5)})</span>
+                        <span className="text-[10px] text-sky-400 font-semibold group-hover:underline">
+                          {activeKpiTableFilter === 'en_mesa' ? '✓ Viendo' : 'Ver en sala →'}
+                        </span>
+                      </div>
+                    </button>
+
+                    <div className="p-4 rounded-xl bg-stone-950 border border-amber-500/30 col-span-2 sm:col-span-1 bg-gradient-to-br from-stone-950 to-amber-950/20">
+                      <span className="text-[11px] text-amber-300 uppercase font-bold block">Garantías Cobradas</span>
+                      <span className="text-2xl font-bold font-mono text-amber-400 block mt-1">S/. {totalGarantiasRecaudadas.toFixed(2)}</span>
+                      <span className="text-[10px] text-emerald-400 block mt-1">Total depósitos activos</span>
+                    </div>
                   </div>
-                  <div className="p-4 rounded-xl bg-stone-950 border border-amber-500/30 bg-gradient-to-br from-stone-950 to-amber-950/10">
-                    <span className="text-[11px] text-amber-400 uppercase font-bold">Reservadas</span>
-                    <span className="text-2xl font-bold font-mono text-amber-400 block mt-1">{dynamicReservadasCount}</span>
-                    <span className="text-[10px] text-stone-400">Confirmadas</span>
-                  </div>
-                  <div className="p-4 rounded-xl bg-stone-950 border border-sky-500/30 bg-gradient-to-br from-stone-950 to-sky-950/10">
-                    <span className="text-[11px] text-sky-400 uppercase font-bold">En Sala Ahora</span>
-                    <span className="text-2xl font-bold font-mono text-sky-400 block mt-1">{dynamicEnSalaCount}</span>
-                    <span className="text-[10px] text-sky-300/80">Comensales en mesa</span>
-                  </div>
-                  <div className="p-4 rounded-xl bg-stone-950 border border-amber-500/30 col-span-2 sm:col-span-1 bg-gradient-to-br from-stone-950 to-amber-950/20">
-                    <span className="text-[11px] text-amber-300 uppercase font-bold">Garantías Cobradas</span>
-                    <span className="text-2xl font-bold font-mono text-amber-400 block mt-1">S/. {totalGarantiasRecaudadas.toFixed(2)}</span>
-                    <span className="text-[10px] text-emerald-400">Depósitos afianzados</span>
-                  </div>
+
+                  {activeKpiTableFilter !== null && (
+                    <div className="p-4 rounded-2xl bg-stone-950 border border-amber-500/30 space-y-4 shadow-2xl animate-in fade-in duration-200">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-stone-800">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-bold text-stone-100 font-serif-display">
+                              {activeKpiTableFilter === 'disponibles' && `Mesas Disponibles para ${inspectedDate} (${filteredKpiTableCards.length})`}
+                              {activeKpiTableFilter === 'reservadas' && `Mesas Reservadas para ${inspectedDate} (${filteredKpiTableCards.length})`}
+                              {activeKpiTableFilter === 'en_mesa' && `Mesas Ocupadas en Sala el ${inspectedDate} (${filteredKpiTableCards.length})`}
+                              {activeKpiTableFilter === 'todas' && `Mapa Completo de las ${tables.length} Mesas — ${inspectedDate}`}
+                            </span>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-stone-800 text-stone-300 font-mono">
+                              {dynamicDisponiblesCount} libres + {dynamicReservadasCount} reservadas + {dynamicEnSalaCount} en sala = {tables.length}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-stone-400 block mt-0.5">
+                            Vista filtrada por estado físico de cada mesa ({kpiShiftFilter === 'todos' ? 'Almuerzo y Cena' : `Turno ${kpiShiftFilter}`})
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setActiveKpiTableFilter('todas')}
+                            className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                              activeKpiTableFilter === 'todas'
+                                ? 'bg-amber-400 text-stone-950 font-bold'
+                                : 'bg-stone-900 text-stone-300 border border-stone-800'
+                            }`}
+                          >
+                            Todas ({tables.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveKpiTableFilter('disponibles')}
+                            className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                              activeKpiTableFilter === 'disponibles'
+                                ? 'bg-emerald-500 text-stone-950 font-bold'
+                                : 'bg-stone-900 text-emerald-400 border border-stone-800'
+                            }`}
+                          >
+                            Disponibles ({dynamicDisponiblesCount})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveKpiTableFilter('reservadas')}
+                            className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                              activeKpiTableFilter === 'reservadas'
+                                ? 'bg-amber-400 text-stone-950 font-bold'
+                                : 'bg-stone-900 text-amber-400 border border-stone-800'
+                            }`}
+                          >
+                            Reservadas ({dynamicReservadasCount})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveKpiTableFilter('en_mesa')}
+                            className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                              activeKpiTableFilter === 'en_mesa'
+                                ? 'bg-sky-400 text-stone-950 font-bold'
+                                : 'bg-stone-900 text-sky-400 border border-stone-800'
+                            }`}
+                          >
+                            En Sala ({dynamicEnSalaCount})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveKpiTableFilter(null)}
+                            className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-400 hover:text-white border border-stone-800 cursor-pointer ml-1"
+                            title="Cerrar vista rápida"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {filteredKpiTableCards.length === 0 ? (
+                        <div className="p-6 text-center rounded-xl bg-stone-900/50 border border-stone-800 text-stone-400 text-xs">
+                          No hay mesas en estado <strong className="text-stone-200">{activeKpiTableFilter}</strong> para la fecha <strong>{inspectedDate}</strong>.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          {filteredKpiTableCards.map(({ table, activeRes, statusKey }) => (
+                            <div
+                              key={table.id}
+                              className={`p-3.5 rounded-xl border text-xs space-y-2 transition-all ${
+                                statusKey === 'disponible'
+                                  ? 'bg-emerald-950/15 border-emerald-500/30'
+                                  : statusKey === 'reservada'
+                                  ? 'bg-amber-950/20 border-amber-500/40'
+                                  : 'bg-sky-950/20 border-sky-500/40'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-stone-100 font-serif-display text-sm">
+                                  Mesa #{table.number}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                    statusKey === 'disponible'
+                                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                      : statusKey === 'reservada'
+                                      ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                      : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                                  }`}
+                                >
+                                  {statusKey === 'en_mesa' ? 'En Sala' : statusKey}
+                                </span>
+                              </div>
+
+                              <div className="text-[11px] text-stone-400">
+                                {table.zoneName} · <strong className="text-stone-200">{table.capacity} personas</strong>
+                              </div>
+
+                              {activeRes ? (
+                                <div className="pt-2 border-t border-stone-800/80 space-y-1.5">
+                                  <div className="flex items-center justify-between text-[11px]">
+                                    <span className="font-semibold text-amber-300 truncate">{activeRes.customerName}</span>
+                                    <span className="font-mono text-stone-400">{activeRes.time}</span>
+                                  </div>
+                                  <div className="text-[10px] text-stone-400 flex items-center justify-between">
+                                    <span className="font-mono">{activeRes.code}</span>
+                                    <span className="uppercase">{activeRes.shift} · {activeRes.guests}p</span>
+                                  </div>
+                                  <div className="flex items-center gap-1 pt-1">
+                                    {activeRes.status === 'confirmada' ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => onUpdateStatus(activeRes.id, 'en_mesa')}
+                                        className="flex-1 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[10px] font-semibold cursor-pointer"
+                                      >
+                                        Sentar
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => onUpdateStatus(activeRes.id, 'completada')}
+                                        className="flex-1 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-[10px] font-semibold cursor-pointer"
+                                      >
+                                        Liberar
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => onSelectReservationForView(activeRes)}
+                                      className="px-2 py-1 rounded bg-stone-800 hover:bg-stone-700 text-stone-200 text-[10px] cursor-pointer"
+                                      title="Ver comprobante"
+                                    >
+                                      <Eye className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="pt-2 border-t border-stone-800/60 flex items-center justify-between gap-2">
+                                  <span className="text-[10px] text-emerald-400/90">Lista para recibir clientes</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setWalkInModalTable(table);
+                                      setWalkInName('Cliente en Puerta');
+                                      setWalkInGuests(Math.min(2, table.capacity));
+                                      setCurrentSection('mesas');
+                                    }}
+                                    className="px-2 py-1 rounded bg-amber-400/15 hover:bg-amber-400/25 text-amber-300 border border-amber-400/30 text-[10px] font-semibold cursor-pointer"
+                                  >
+                                    + Walk-in
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* WIDGET RESUMEN CRONOLÓGICO: HOY, MAÑANA, 15 DÍAS, UN MES */}
@@ -816,7 +1214,7 @@ export const Admin: React.FC<AdminProps> = ({
                                       Traspasar
                                     </button>
                                     <button
-                                      onClick={() => onCancelReservation(res.id)}
+                                      onClick={() => void handleCancelReservationWithAlert(res)}
                                       className="px-2 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-semibold transition-colors cursor-pointer"
                                       title="Cancelar reserva y liberar mesa"
                                     >
@@ -943,7 +1341,7 @@ export const Admin: React.FC<AdminProps> = ({
                             </td>
                             <td className="px-4 py-3">
                               <button
-                                onClick={() => handleToggleDishStatus(dish.id)}
+                                onClick={() => handleToggleDishStatus(dish)}
                                 className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                                   dish.status === 'inactivo'
                                     ? 'bg-stone-800 text-stone-400 border border-stone-700 hover:border-emerald-500/40 hover:text-emerald-300'
@@ -975,7 +1373,7 @@ export const Admin: React.FC<AdminProps> = ({
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
                                 <button
-                                  onClick={() => handleDeleteDish(dish.id)}
+                                  onClick={() => void handleDeleteDish(dish)}
                                   className="p-1.5 rounded-lg bg-stone-800 hover:bg-rose-500/20 hover:text-rose-300 text-stone-400 transition-colors cursor-pointer"
                                   title="Eliminar plato"
                                 >
@@ -1303,10 +1701,7 @@ export const Admin: React.FC<AdminProps> = ({
                                 </button>
                               )}
                               <button
-                                onClick={() => {
-                                  onCancelReservation(activeRes.id);
-                                  showActionFeedback(`Reserva ${activeRes.code} cancelada y mesa liberada.`);
-                                }}
+                                onClick={() => void handleCancelReservationWithAlert(activeRes)}
                                 className="py-1 px-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 font-semibold text-[11px] transition-colors cursor-pointer"
                                 title="Cancelar reserva"
                               >
